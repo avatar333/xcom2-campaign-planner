@@ -1,0 +1,96 @@
+version: '3'
+
+env:
+  FLASK_APP: wsgi.py
+
+tasks:
+  setup:
+    desc: Initial setup - create venv and install dependencies
+    cmds:
+      - python3 -m venv .venv
+      - . .venv/bin/activate && pip install -e ".[dev]"
+      - cp .env.example .env
+      - cmd: echo "✓ Setup complete. Run 'task init' to initialize the database."
+        silent: true
+
+  init:
+    desc: Initialize database (migrate + seed dev data)
+    cmds:
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask db upgrade
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask seed-dev
+      - cmd: echo "✓ Database initialized."
+        silent: true
+
+  dev:
+    desc: Start the development server (port 5050)
+    cmds:
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask run --port 5050
+
+  db:migrate:
+    desc: Draft a database migration from model changes
+    cmds:
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask db migrate -m "{{.MESSAGE}}"
+    vars:
+      MESSAGE: 'describe the change'
+
+  db:upgrade:
+    desc: Apply pending database migrations
+    cmds:
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask db upgrade
+      - cmd: echo "✓ Migrations applied."
+        silent: true
+
+  seed:
+    desc: Seed foundational content (sources, builtin types)
+    cmds:
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask seed-dev
+      - cmd: echo "✓ Database seeded."
+        silent: true
+
+  test:
+    desc: Run full test suite
+    cmds:
+      - . .venv/bin/activate && python3 -m pytest -q
+      - cmd: echo "✓ Tests complete."
+        silent: true
+
+  test:cov:
+    desc: Run tests with coverage report
+    cmds:
+      - . .venv/bin/activate && python3 -m pytest --cov=app --cov-report=term-missing
+
+  test:file:
+    desc: Run a specific test file (use TEST=path/to/test.py)
+    cmds:
+      - . .venv/bin/activate && python3 -m pytest -q {{.TEST}}
+    vars:
+      TEST: 'tests/'
+
+  lint:
+    desc: Run ruff linter on app, tests, and wsgi
+    cmds:
+      - . .venv/bin/activate && ruff check app tests wsgi.py
+
+  lint:fix:
+    desc: Automatically fix ruff issues
+    cmds:
+      - . .venv/bin/activate && ruff check --fix app tests wsgi.py
+
+  import:
+    desc: Import game content (requires game data packs)
+    cmds:
+      - . .venv/bin/activate && export FLASK_APP=wsgi.py && export $(grep -v '^#' .env | xargs) && flask content import-all
+
+  clean:
+    desc: Clean up temporary files and cache
+    cmds:
+      - find . -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+      - find . -type d -name .pytest_cache -exec rm -rf {} + 2>/dev/null || true
+      - find . -type f -name "*.pyc" -delete
+      - cmd: echo "✓ Cleaned."
+        silent: true
+
+  default:
+    desc: Show available tasks
+    cmds:
+      - task --list
