@@ -50,6 +50,7 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     register_cli(app)
 
     from app.routes.avenger import avenger_bp
+    from app.routes.build_templates import build_templates_bp
     from app.routes.campaigns import campaigns_bp
     from app.routes.catalog import catalog_bp
     from app.routes.content_sources import content_sources_bp
@@ -67,6 +68,7 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     app.register_blueprint(research_bp)
     app.register_blueprint(soldiers_bp)
     app.register_blueprint(builds_bp)
+    app.register_blueprint(build_templates_bp)
 
     from app.models.catalog import content_source_kind_label
 

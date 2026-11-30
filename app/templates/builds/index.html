@@ -6,10 +6,11 @@
 <div class="page-header">
   <div>
     <div class="page-header__eyebrow">{{ campaign.name }} &middot; Build Library</div>
-    <h1 class="page-header__title">Build Library</h1>
-    <p class="page-header__subtitle">Reusable Weapon and Armour Builds for <strong>{{ campaign.name }}</strong>.</p>
+    <h1 class="page-header__title">Current Campaign Builds</h1>
+    <p class="page-header__subtitle">Shared templates selected for <strong>{{ campaign.name }}</strong>.</p>
   </div>
   <div class="page-header__actions">
+    <a class="btn" href="{{ url_for('build_templates.index') }}">Browse Build Template Library</a>
     {% for key, spec in build_types.items() %}
       <a class="btn btn--primary" href="{{ url_for('builds.new_build', campaign_id=campaign.id, build_type=key) }}" data-testid="new-build-{{ key }}">+ New {{ spec.label }}</a>
     {% endfor %}
@@ -37,6 +38,8 @@
         {% for c in v.components %}{{ rs.art(c.ref, "sm") }}{% endfor %}
         {% if not v.components %}<span class="text-small text-muted">No components</span>{% endif %}
       </div>
+      <div class="cluster">{% for source in v.source_availability.sources %}{{ ui.badge(('MOD: ' if source.kind == 'workshop_mod' else '') ~ source.name, 'neutral') }}{% endfor %}</div>
+      {% if not v.source_availability.available %}<div class="text-small">{{ ui.badge('Missing dependencies', 'warning') }} {% for source in v.source_availability.missing_sources %}{{ source.name }} {% endfor %}{{ v.source_availability.missing_objects | join(', ') }} {{ v.source_availability.invalid_objects | join(', ') }}</div>{% endif %}
       <div class="bl-card__footer">
         <span class="bl-card__avail bl-card__avail--{{ v.availability }}">{{ v.availability_label }}</span>
         {% if v.assigned %}<span class="text-small text-muted">{{ v.assigned | length }} soldier{{ 's' if v.assigned | length != 1 }}</span>{% endif %}
@@ -47,6 +50,6 @@
   {% endfor %}
 </div>
 {% else %}
-  {{ ui.empty_state("No builds yet", "Create a named Weapon or Armour Build to reuse across soldiers.") }}
+  {{ ui.empty_state("No builds selected for this campaign.", "Select a shared template to use it here.", action_label="Browse Build Template Library", action_url=url_for('build_templates.index')) }}
 {% endif %}
 {% endblock %}

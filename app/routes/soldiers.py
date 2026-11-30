@@ -305,7 +305,7 @@ def edit_build(campaign_id: int, build_id: int):
     build = builds_service.get_build(campaign, build_id)
     if build is None:
         abort(404)
-    ctx = BuildContext(campaign)
+    ctx = builds_service.GlobalBuildContext()
     if request.method == "POST":
         base_id = request.form.get("base_object_id", type=int)
         attachments, overrides = _parse_build_form(request.form)
@@ -334,10 +334,9 @@ def edit_build(campaign_id: int, build_id: int):
         context = _editor_context(campaign, build.build_type, ctx, base_id=base_id, attachments=attachments, overrides=overrides)
         return render_template("builds/editor.html", build=build, **context)
 
-    view = builds_service.build_view(campaign, build, ctx=ctx)
-    attachments = {c.slot.key: c.ref.object_id for c in view.components}
-    overrides = {c.slot.key for c in view.components if c.is_override}
-    base_id, notice = view.base.object_id, None
+    attachments = {(slot.slot_type, slot.slot_index): slot.attached_object_id for slot in build.slots}
+    overrides = {(slot.slot_type, slot.slot_index) for slot in build.slots if slot.is_override}
+    base_id, notice = build.base_object_id, None
     requested_base = request.args.get("base_object_id", type=int)
     if requested_base is not None and requested_base != base_id:  # deep link / bookmark to a different base
         try:

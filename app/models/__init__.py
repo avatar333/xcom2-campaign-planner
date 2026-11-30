@@ -6,9 +6,11 @@ and the campaign<->strategy link table last.
 """
 from app.models.assets import Asset, ObjectAsset
 from app.models.campaign import (
+    BuildTemplate,
     Campaign,
     CampaignAvengerCell,
     CampaignBuild,
+    CampaignBuildSelection,
     CampaignBuildSlot,
     CampaignContentSource,
     CampaignEvent,
@@ -39,9 +41,11 @@ from app.models.strategy import StrategyProfile, StrategyRecommendation
 
 __all__ = [
     "Asset",
+    "BuildTemplate",
     "Campaign",
     "CampaignAvengerCell",
     "CampaignBuild",
+    "CampaignBuildSelection",
     "CampaignBuildSlot",
     "CampaignContentSource",
     "CampaignEvent",

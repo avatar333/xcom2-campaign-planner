@@ -343,8 +343,8 @@ def assign_build(
     """Assign a saved build (shared, not copied). Re-assigning a slot replaces
     the previous assignment. Unavailable/unlocked state never blocks this."""
     _own(campaign, soldier)
-    if build.campaign_id != campaign.id:
-        raise SoldierError("That build belongs to a different campaign.")
+    if builds_service.get_build(campaign, build.id) is None:
+        raise SoldierError("That build is not selected for this campaign.")
     spec = builds_service.get_build_type(build.build_type)
     if assignment_slot not in spec.assignment_slots:
         raise SoldierError(f"{spec.label} cannot be assigned to '{assignment_slot}'.")

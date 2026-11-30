@@ -392,6 +392,8 @@ def test_deleting_unassigned_build_succeeds(app, real):
     build = builds.create_build(campaign, "weapon", base_object_id=oid("Shotgun_CV"), name="X")
     build_id = build.id
     builds.delete_build(campaign, build)
+    assert db.session.get(CampaignBuild, build_id) is not None
+    builds.delete_template(build)
     assert db.session.get(CampaignBuild, build_id) is None
 
 
@@ -406,7 +408,10 @@ def test_deleting_assigned_build_is_refused_without_explicit_unassign(app, real)
     with pytest.raises(builds.BuildInUseError, match="Jane"):
         builds.delete_build(campaign, build)
 
-    builds.delete_build(campaign, build, unassign=True)
+    with pytest.raises(builds.BuildInUseError):
+        builds.delete_build(campaign, build, unassign=True)
+    soldiers.unassign_build(campaign, jane, "weapon")
+    builds.remove_from_campaign(campaign, build)
     assert soldiers.soldier_view(campaign, jane).assignment("weapon") is None
 
 
@@ -433,8 +438,10 @@ def test_deleting_campaign_removes_only_its_own_builds(app, real):
     campaign_lifecycle.delete_campaign(a)
     db.session.expire_all()
 
-    assert CampaignBuild.query.filter_by(campaign_id=a_id).count() == 0
-    assert CampaignBuild.query.filter_by(campaign_id=b_id).count() == 1
+    from app.models import CampaignBuildSelection
+    assert CampaignBuildSelection.query.filter_by(campaign_id=a_id).count() == 0
+    assert CampaignBuildSelection.query.filter_by(campaign_id=b_id).count() == 1
+    assert CampaignBuild.query.count() == 2
 
 
 def test_preview_build_does_not_persist_anything(app, real):

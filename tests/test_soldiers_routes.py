@@ -231,7 +231,9 @@ def test_delete_build_route_requires_unassign_confirmation(client, real):
     blocked = client.post(burl(campaign, f"{build.id}/delete"))
     assert blocked.status_code == 400 and "Jane" in blocked.get_data(as_text=True)
 
-    confirmed = client.post(burl(campaign, f"{build.id}/delete"), data={"unassign": "1"})
+    assert client.post(burl(campaign, f"{build.id}/delete"), data={"unassign": "1"}).status_code == 400
+    soldiers.unassign_build(campaign, jane, "weapon")
+    confirmed = client.post(burl(campaign, f"{build.id}/delete"))
     assert confirmed.status_code == 302
     assert client.get(burl(campaign, str(build.id))).status_code == 404
 

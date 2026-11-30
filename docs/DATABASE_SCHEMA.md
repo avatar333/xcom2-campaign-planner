@@ -350,34 +350,35 @@ One tracked stat of one soldier. `default_value` is the catalog class default ca
 
 Constraints: `UNIQUE(soldier_id, stat_key)`. Indexes: `campaign_id`, `soldier_id`.
 
-### 3.7.2 `campaign_builds` / `campaign_build_slots` / `campaign_soldier_builds` (Phase 7, `ADR-0022`)
+### 3.7.2 Shared build templates and campaign selections (`ADR-0023`)
 The generic equipment-build model: `Build -> base catalog object -> typed slots -> attached catalog objects`, plus the assignment of a build to a soldier.
 
-**`campaign_builds`**
+**`build_templates`**
 | Column | Type | Notes |
 |---|---|---|
 | id | INTEGER PK | |
-| campaign_id | INTEGER NOT NULL FK → campaigns.id ON DELETE CASCADE | |
+| created_at, updated_at | TEXT NOT NULL | preserved from legacy builds |
 | build_type | TEXT NOT NULL | open string (`"weapon"`, `"armor"`, ...), resolved via a code registry, never a CHECK enum |
 | name | TEXT NOT NULL | |
 | purpose | TEXT NULL | |
 | notes | TEXT NULL | |
 | base_object_id | INTEGER NOT NULL FK → catalog_objects.id ON DELETE RESTRICT | |
 
-Constraints: `UNIQUE(campaign_id, build_type, name)`. Indexes: `campaign_id`, `base_object_id`.
+Index: `base_object_id`. Legacy same-name templates are not merged.
 
-**`campaign_build_slots`**
+**`build_template_slots`**
 | Column | Type | Notes |
 |---|---|---|
 | id | INTEGER PK | |
-| campaign_id | INTEGER NOT NULL FK → campaigns.id ON DELETE CASCADE | |
-| build_id | INTEGER NOT NULL FK → campaign_builds.id ON DELETE CASCADE | |
+| build_id | INTEGER NOT NULL FK → build_templates.id ON DELETE CASCADE | |
 | slot_type | TEXT NOT NULL | data, e.g. `"weapon_upgrade"`, `"utility"`, or any mod-introduced slot kind |
 | slot_index | INTEGER NOT NULL DEFAULT 0 | |
 | attached_object_id | INTEGER NOT NULL FK → catalog_objects.id ON DELETE RESTRICT | |
 | is_override | INTEGER NOT NULL DEFAULT 0 | true = the player accepted a known compatibility issue manually |
 
-Constraints: `UNIQUE(build_id, slot_type, slot_index)`. Indexes: `campaign_id`, `build_id`, `attached_object_id`.
+Constraints: `UNIQUE(build_id, slot_type, slot_index)`. Indexes: `build_id`, `attached_object_id`.
+
+**`campaign_build_selections`**: `id` PK, `campaign_id` FK → campaigns ON DELETE CASCADE, `build_id` FK → build_templates ON DELETE RESTRICT, `created_at` TEXT NOT NULL. Unique `(campaign_id, build_id)`; both foreign keys indexed.
 
 **`campaign_soldier_builds`**
 | Column | Type | Notes |
@@ -385,7 +386,7 @@ Constraints: `UNIQUE(build_id, slot_type, slot_index)`. Indexes: `campaign_id`, 
 | id | INTEGER PK | |
 | campaign_id | INTEGER NOT NULL FK → campaigns.id ON DELETE CASCADE | |
 | soldier_id | INTEGER NOT NULL FK → campaign_soldiers.id ON DELETE CASCADE | |
-| build_id | INTEGER NOT NULL FK → campaign_builds.id ON DELETE RESTRICT | points at the live build; never a snapshot (`ADR-0022` §4) |
+| build_id | INTEGER NOT NULL FK → build_templates.id ON DELETE RESTRICT | points at the live shared template |
 | build_type | TEXT NOT NULL | denormalised from the build, lets a soldier have one assignment per type |
 | assignment_slot | TEXT NOT NULL DEFAULT 'primary' | reserved for a future primary/secondary distinction |
 
@@ -499,9 +500,9 @@ campaigns ─┬─< campaign_content_sources >─ content_sources
            ├─< campaign_soldiers >─ catalog_objects (class, rank), assets (portrait)
            │      ├─< campaign_soldier_loadouts >─ catalog_objects (item)
            │      ├─< campaign_soldier_stats
-           │      └─< campaign_soldier_builds >─ campaign_builds
-           ├─< campaign_builds >─ catalog_objects (base)
-           │      └─< campaign_build_slots >─ catalog_objects (attached)
+           │      └─< campaign_soldier_builds >─ build_templates
+           ├─< campaign_build_selections >─ build_templates >─ catalog_objects (base)
+           │                                 └─< build_template_slots >─ catalog_objects (attached)
            └─< campaign_strategy_profiles >─ strategy_profiles >─ strategy_recommendations >─ catalog_objects
 ```
 
@@ -531,6 +532,7 @@ Resolved (Phase 2, see `IMPLEMENTATION_PLAN.md`): seeding is done by an idempote
 | `447c666ac239` | Phase 5: added `campaign_avenger_cells` (§3.10, per-campaign 3×4 Avenger grid with separate room state / facility assignment / build state, `ADR-0020`). Pure addition; no existing table changed. |
 | `827415332929` | Phase 7: added `campaign_soldier_stats`, `campaign_builds`, `campaign_build_slots`, `campaign_soldier_builds` (§3.7.1/3.7.2) and `campaign_soldiers.surname`/`callsign`/`rank_object_id` (§3.7), `ADR-0022`. Pure additions; existing rows unaffected. |
 | `41940602ac87` | Phase 6: added `campaign_research_queue` (§3.11) and `campaign_object_state.completed_at` / `completion_sequence` (§3.3) for research tracking, `ADR-0021`. Pure additions; existing rows unaffected. |
+| `b19f063dd220` | Global build templates and campaign selections; copies each legacy build, slot and soldier assignment without merging. Downgrade requires restoring a backup (`ADR-0023`). |
 
 ## 11. Curated game-data population (Phase 4, see `docs/DATA_INGESTION.md`)
 

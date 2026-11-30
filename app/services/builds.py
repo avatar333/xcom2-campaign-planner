@@ -1,15 +1,14 @@
 """Reusable equipment builds: weapon, armour, and any future kind (ADR-0022).
 
-A build is `Build -> base catalog object -> typed slots -> attached catalog
-objects`, owned by one campaign. Which slots exist, what they accept, what is
+A global build template references a base catalog object and typed slots.
+Campaign selections reference templates without copying them. Which slots exist, what they accept, what is
 compatible and what is mutually exclusive all come from catalog data
 (`upgrade_slots` / `utility_slots` / a `build_slots` JSON attribute, the
 `compatible_with` relationship, `compatible_weapon_categories`,
 `exclusive_group`, `allows_duplicates_in_build`) so a mod's weapons, armour,
 upgrades and slot types work with no code change.
 
-Campaign isolation (ADR-0010): every function takes the campaign and reads or
-writes only rows whose `campaign_id` matches. Catalog rows are only read.
+Campaign selections and soldier assignments remain campaign-scoped. Catalog rows are only read.
 
 Assignments reference the *shared* build (no copy): editing a build is seen by
 every soldier using it, and a build in use cannot be deleted by accident.
@@ -35,6 +34,7 @@ from app.extensions import db
 from app.models import (
     Campaign,
     CampaignBuild,
+    CampaignBuildSelection,
     CampaignBuildSlot,
     CampaignSoldier,
     CampaignSoldierBuild,
@@ -230,6 +230,7 @@ class BuildView:
     missing: tuple[ObjectRef, ...]
     summary: BuildSummary
     assigned: tuple[tuple[int, str], ...] = field(default_factory=tuple)
+    source_availability: TemplateAvailability | None = None
 
     @property
     def availability_label(self) -> str:
@@ -288,6 +289,40 @@ def list_component_options(
 # --------------------------------------------------------------- operations
 
 
+class GlobalBuildContext(BuildContext):
+    def __init__(self) -> None:
+        from app.models import CatalogObject, CatalogObjectType, ContentSource
+        from app.services.effective_catalog import _object_to_dict
+
+        self.campaign = None
+        self.effective = {obj.id: _object_to_dict(obj) for obj in CatalogObject.query.filter_by(is_retired=False).all()}
+        self.enabled_source_ids = {source.id for source in ContentSource.query.all()}
+        self.type_by_id = {item.id: item for item in CatalogObjectType.query.all()}
+        self._source_names = {source.id: source.name for source in ContentSource.query.all()}
+        self._compat = None
+
+    def winner_of(self, object_id: int) -> int | None:
+        return object_id if object_id in self.effective else None
+
+    def normalize(self, object_id: int) -> int:
+        return object_id
+
+    def ref(self, object_id: int, **extra) -> ObjectRef | None:
+        from app.services import asset_service
+        from app.services.dependency_index import category_of
+
+        entry = self.effective.get(object_id)
+        if entry is None:
+            return None
+        object_type = self.type_by_id[entry['type_id']]
+        return ObjectRef(object_id=object_id, name=entry['name'], type_slug=object_type.slug,
+                         type_name=object_type.name, category=category_of(object_type.slug),
+                         status='available', status_label='Available', satisfied=True, requirements_met=True,
+                         primary_asset_id=entry.get('primary_asset_id'),
+                         glyph=asset_service.fallback_glyph_for_type(object_type),
+                         source_name=self._source_names.get(entry['source_id']), **extra)
+
+
 def _require_base(ctx: BuildContext, build_type: str, base_id: int) -> int:
     spec = get_build_type(build_type)
     winner = ctx.winner_of(base_id)
@@ -302,9 +337,12 @@ def _clean_name(campaign: Campaign, build_type: str, name: str, *, exclude_id: i
         raise BuildValidationError(["Give the build a name."])
     if len(name) > 100:
         raise BuildValidationError(["Build names must be 100 characters or fewer."])
-    clash = CampaignBuild.query.filter_by(campaign_id=campaign.id, build_type=build_type, name=name).first()
-    if clash is not None and clash.id != exclude_id:
-        raise BuildValidationError([f"This campaign already has a {get_build_type(build_type).label.lower()} named '{name}'."])
+    if campaign is not None:
+        clash = (CampaignBuild.query.join(CampaignBuildSelection, CampaignBuildSelection.build_id == CampaignBuild.id)
+                 .filter(CampaignBuildSelection.campaign_id == campaign.id, CampaignBuild.build_type == build_type,
+                         CampaignBuild.name == name, CampaignBuild.id != (exclude_id or -1)).first())
+        if clash:
+            raise BuildValidationError([f"This campaign already has a {get_build_type(build_type).label.lower()} named '{name}'."])
     return name
 
 
@@ -334,7 +372,6 @@ def _save(campaign, build, ctx, base, facts, result, overrides) -> None:
     for key in sorted(facts):
         db.session.add(
             CampaignBuildSlot(
-                campaign_id=campaign.id,
                 build_id=build.id,
                 slot_type=key[0],
                 slot_index=key[1],
@@ -354,15 +391,15 @@ def create_build(
     notes: str | None = None,
     attachments: dict[SlotKey, int] | None = None,
     overrides: set[SlotKey] | None = None,
+    ctx: BuildContext | None = None,
 ) -> CampaignBuild:
-    ctx = BuildContext(campaign)
+    ctx = ctx or (BuildContext(campaign) if campaign else GlobalBuildContext())
     base = _require_base(ctx, build_type, base_object_id)
     clean = _clean_name(campaign, build_type, name)
     _specs, facts, result = _validate(ctx, build_type, base, attachments or {}, overrides or set())
     if not result.is_valid:
         raise BuildValidationError([i.message for i in result.errors])
     build = CampaignBuild(
-        campaign_id=campaign.id,
         build_type=build_type,
         name=clean,
         purpose=(purpose or "").strip() or None,
@@ -371,13 +408,15 @@ def create_build(
     )
     db.session.add(build)
     db.session.flush()
+    if campaign is not None:
+        db.session.add(CampaignBuildSelection(campaign_id=campaign.id, build_id=build.id))
     _save(campaign, build, ctx, base, facts, result, overrides or set())
     db.session.commit()
     return build
 
 
 def update_build(
-    campaign: Campaign,
+    campaign: Campaign | None,
     build: CampaignBuild,
     *,
     base_object_id: int,
@@ -387,8 +426,9 @@ def update_build(
     attachments: dict[SlotKey, int] | None = None,
     overrides: set[SlotKey] | None = None,
 ) -> CampaignBuild:
-    _own(campaign, build)
-    ctx = BuildContext(campaign)
+    if campaign is not None:
+        _own(campaign, build)
+    ctx = GlobalBuildContext()
     base = _require_base(ctx, build.build_type, base_object_id)
     clean = _clean_name(campaign, build.build_type, name, exclude_id=build.id)
     _specs, facts, result = _validate(ctx, build.build_type, base, attachments or {}, overrides or set())
@@ -474,35 +514,68 @@ def preview_build(
     return BuildPreview(result, summary, base_ref, refs, STATE_PLANNED if missing else STATE_AVAILABLE, missing)
 
 
-def delete_build(campaign: Campaign, build: CampaignBuild, *, unassign: bool = False) -> None:
-    """Delete a build. A build assigned to soldiers is refused unless the caller
-    explicitly asks to unassign it first (never a silent cascade)."""
+def remove_from_campaign(campaign: Campaign, build: CampaignBuild) -> None:
     _own(campaign, build)
     assigned = CampaignSoldierBuild.query.filter_by(campaign_id=campaign.id, build_id=build.id).all()
-    if assigned and not unassign:
-        names = [db.session.get(CampaignSoldier, a.soldier_id).name for a in assigned]
-        raise BuildInUseError(names)
-    for assignment in assigned:
-        db.session.delete(assignment)
-    db.session.flush()  # no ORM relationship links the two tables; order the deletes explicitly
+    if assigned:
+        raise BuildInUseError([db.session.get(CampaignSoldier, row.soldier_id).name for row in assigned])
+    CampaignBuildSelection.query.filter_by(campaign_id=campaign.id, build_id=build.id).delete()
+    db.session.commit()
+
+
+def delete_template(build: CampaignBuild) -> None:
+    selections = CampaignBuildSelection.query.filter_by(build_id=build.id).all()
+    assigned = CampaignSoldierBuild.query.filter_by(build_id=build.id).all()
+    if selections or assigned:
+        names = [db.session.get(Campaign, row.campaign_id).name for row in selections]
+        soldiers = [db.session.get(CampaignSoldier, row.soldier_id).name for row in assigned]
+        raise BuildError("Remove this template from all campaigns and soldiers before deleting it: " + ", ".join(names + soldiers))
     db.session.delete(build)
     db.session.commit()
 
 
+def delete_build(campaign: Campaign, build: CampaignBuild, *, unassign: bool = False) -> None:
+    remove_from_campaign(campaign, build)
+
+
+def add_to_campaign(campaign: Campaign, build: CampaignBuild) -> None:
+    if CampaignBuildSelection.query.filter_by(campaign_id=campaign.id, build_id=build.id).first():
+        raise BuildError("This template is already selected for this campaign.")
+    db.session.add(CampaignBuildSelection(campaign_id=campaign.id, build_id=build.id))
+    db.session.commit()
+
+
+def duplicate_template(build: CampaignBuild, name: str, campaign: Campaign | None = None) -> CampaignBuild:
+    name = _clean_name(campaign, build.build_type, name)
+    duplicate = CampaignBuild(build_type=build.build_type, name=name, purpose=build.purpose,
+                              notes=build.notes, base_object_id=build.base_object_id)
+    db.session.add(duplicate)
+    db.session.flush()
+    for slot in build.slots:
+        db.session.add(CampaignBuildSlot(build_id=duplicate.id, slot_type=slot.slot_type,
+                                         slot_index=slot.slot_index, attached_object_id=slot.attached_object_id,
+                                         is_override=slot.is_override))
+    if campaign is not None:
+        db.session.add(CampaignBuildSelection(campaign_id=campaign.id, build_id=duplicate.id))
+    db.session.commit()
+    return duplicate
+
+
 def _own(campaign: Campaign, build: CampaignBuild) -> None:
-    if build.campaign_id != campaign.id:
-        raise BuildError("That build belongs to a different campaign.")
+    if not CampaignBuildSelection.query.filter_by(campaign_id=campaign.id, build_id=build.id).first():
+        raise BuildError("That build is not selected for this campaign.")
 
 
 def get_build(campaign: Campaign, build_id: int) -> CampaignBuild | None:
     """Campaign-scoped lookup: another campaign's build id returns None."""
-    return CampaignBuild.query.filter_by(id=build_id, campaign_id=campaign.id).first()
+    return (CampaignBuild.query.join(CampaignBuildSelection, CampaignBuildSelection.build_id == CampaignBuild.id)
+            .filter(CampaignBuild.id == build_id, CampaignBuildSelection.campaign_id == campaign.id).first())
 
 
 def list_builds(campaign: Campaign, build_type: str | None = None) -> list[CampaignBuild]:
-    query = CampaignBuild.query.filter_by(campaign_id=campaign.id)
+    query = CampaignBuild.query.join(CampaignBuildSelection, CampaignBuildSelection.build_id == CampaignBuild.id).filter(CampaignBuildSelection.campaign_id == campaign.id)
     if build_type:
-        query = query.filter_by(build_type=build_type)
+        query = query.filter(CampaignBuild.build_type == build_type)
     return query.order_by(CampaignBuild.build_type.asc(), CampaignBuild.name.asc()).all()
 
 
@@ -510,7 +583,6 @@ def list_builds(campaign: Campaign, build_type: str | None = None) -> list[Campa
 
 
 def build_view(campaign: Campaign, build: CampaignBuild, *, ctx: BuildContext | None = None) -> BuildView:
-    _own(campaign, build)
     ctx = ctx or BuildContext(campaign)
     spec = get_build_type(build.build_type)
     base = ctx.normalize(build.base_object_id)
@@ -554,7 +626,7 @@ def build_view(campaign: Campaign, build: CampaignBuild, *, ctx: BuildContext | 
         purpose=build.purpose, notes=build.notes, base=base_ref, components=tuple(components),
         empty_slots=empty, validation=result,
         availability=STATE_PLANNED if missing else STATE_AVAILABLE, missing=missing,
-        summary=summary, assigned=assigned,
+        summary=summary, assigned=assigned, source_availability=template_availability(build, campaign, ctx=ctx),
     )
 
 
@@ -577,3 +649,54 @@ def _missing_ref(object_id: int) -> ObjectRef:
 def list_build_views(campaign: Campaign, build_type: str | None = None) -> list[BuildView]:
     ctx = BuildContext(campaign)
     return [build_view(campaign, b, ctx=ctx) for b in list_builds(campaign, build_type)]
+
+
+@dataclass(frozen=True)
+class TemplateAvailability:
+    sources: tuple
+    missing_sources: tuple
+    missing_objects: tuple
+    invalid_objects: tuple
+
+    @property
+    def available(self) -> bool:
+        return not (self.missing_sources or self.missing_objects or self.invalid_objects)
+
+
+def template_availability(build: CampaignBuild, campaign: Campaign | None, *, ctx: BuildContext | None = None) -> TemplateAvailability:
+    from app.models import CatalogObject, ContentSource
+
+    ids = [build.base_object_id, *(slot.attached_object_id for slot in build.slots)]
+    objects = {obj.id: obj for obj in CatalogObject.query.filter(CatalogObject.id.in_(ids)).all()}
+    source_ids = {obj.source_id for obj in objects.values()}
+    sources = {source.id: source for source in ContentSource.query.filter(ContentSource.id.in_(source_ids)).all()}
+    missing_sources = set()
+    missing_objects = []
+    invalid_objects = []
+    if campaign is not None:
+        ctx = ctx or BuildContext(campaign)
+        for object_id in ids:
+            obj = objects.get(object_id)
+            if obj is None:
+                invalid_objects.append(f"Object #{object_id}")
+            elif ctx.winner_of(object_id) is None:
+                missing_objects.append(obj.name)
+                if obj.source_id not in ctx.enabled_source_ids and obj.source_id in sources:
+                    missing_sources.add(obj.source_id)
+        base = ctx.winner_of(build.base_object_id)
+        if base is not None:
+            facts = {}
+            for slot in build.slots:
+                winner = ctx.winner_of(slot.attached_object_id)
+                if winner is not None:
+                    facts[(slot.slot_type, slot.slot_index)] = ctx.component_facts(winner)
+            overrides = {(slot.slot_type, slot.slot_index) for slot in build.slots if slot.is_override}
+            result = validate_build(ctx.base_facts(base), slot_specs(ctx, build.build_type, base), facts, overrides)
+            invalid_objects.extend(issue.message for issue in result.errors)
+    else:
+        invalid_objects = [f"Object #{object_id}" for object_id in ids if object_id not in objects]
+    return TemplateAvailability(
+        tuple(sorted(sources.values(), key=lambda source: source.name.lower())),
+        tuple(sorted((sources[source_id] for source_id in missing_sources), key=lambda source: source.name.lower())),
+        tuple(missing_objects), tuple(invalid_objects),
+    )

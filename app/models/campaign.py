@@ -329,22 +329,10 @@ class CampaignSoldierStat(Model, TimestampMixin):
     is_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=0)
 
 
-class CampaignBuild(Model, TimestampMixin):
-    """A reusable, named equipment build (weapon, armour, or any future type)
-    owned by one campaign (ADR-0022). `build_type` is an open string resolved
-    through a registry in code, never a CHECK list, so a new kind of build needs
-    no schema change. The build points at a catalog base object; its attached
-    components live in `campaign_build_slots`."""
-
-    __tablename__ = "campaign_builds"
-    __table_args__ = (
-        UniqueConstraint("campaign_id", "build_type", "name", name="uq_campaign_builds_name"),
-    )
+class BuildTemplate(Model, TimestampMixin):
+    __tablename__ = "build_templates"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    campaign_id: Mapped[int] = mapped_column(
-        ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
-    )
     build_type: Mapped[str] = mapped_column(String, nullable=False)
     name: Mapped[str] = mapped_column(String, nullable=False)
     purpose: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -352,39 +340,36 @@ class CampaignBuild(Model, TimestampMixin):
     base_object_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_objects.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-
     slots: Mapped[list[CampaignBuildSlot]] = relationship(
         back_populates="build", cascade="all, delete-orphan", order_by="CampaignBuildSlot.slot_type, CampaignBuildSlot.slot_index"
     )
 
 
-class CampaignBuildSlot(Model):
-    """One filled, typed slot of a build: Build -> typed slot -> attached
-    catalog object. `slot_type` is data (e.g. "weapon_upgrade", "utility", or a
-    mod's own type), never a column per component kind. `is_override` records
-    that the user deliberately attached something the catalog's compatibility
-    data does not permit/confirm (ADR-0022)."""
-
-    __tablename__ = "campaign_build_slots"
-    __table_args__ = (
-        UniqueConstraint("build_id", "slot_type", "slot_index", name="uq_campaign_build_slots"),
-    )
+class CampaignBuildSelection(Model, CreatedAtMixin):
+    __tablename__ = "campaign_build_selections"
+    __table_args__ = (UniqueConstraint("campaign_id", "build_id", name="uq_campaign_build_selections"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    campaign_id: Mapped[int] = mapped_column(
-        ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    build_id: Mapped[int] = mapped_column(
-        ForeignKey("campaign_builds.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    campaign_id: Mapped[int] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    build_id: Mapped[int] = mapped_column(ForeignKey("build_templates.id", ondelete="RESTRICT"), nullable=False, index=True)
+
+
+class CampaignBuildSlot(Model):
+    __tablename__ = "build_template_slots"
+    __table_args__ = (UniqueConstraint("build_id", "slot_type", "slot_index", name="uq_build_template_slots"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    build_id: Mapped[int] = mapped_column(ForeignKey("build_templates.id", ondelete="CASCADE"), nullable=False, index=True)
     slot_type: Mapped[str] = mapped_column(String, nullable=False)
     slot_index: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     attached_object_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_objects.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     is_override: Mapped[bool] = mapped_column(Boolean, nullable=False, default=0)
+    build: Mapped[BuildTemplate] = relationship(back_populates="slots")
 
-    build: Mapped[CampaignBuild] = relationship(back_populates="slots")
+
+CampaignBuild = BuildTemplate
 
 
 class CampaignSoldierBuild(Model, TimestampMixin):
@@ -406,7 +391,7 @@ class CampaignSoldierBuild(Model, TimestampMixin):
         ForeignKey("campaign_soldiers.id", ondelete="CASCADE"), nullable=False, index=True
     )
     build_id: Mapped[int] = mapped_column(
-        ForeignKey("campaign_builds.id", ondelete="RESTRICT"), nullable=False, index=True
+        ForeignKey("build_templates.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     build_type: Mapped[str] = mapped_column(String, nullable=False)
     assignment_slot: Mapped[str] = mapped_column(String, nullable=False, default="primary")

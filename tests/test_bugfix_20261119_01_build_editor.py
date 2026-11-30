@@ -520,7 +520,6 @@ def test_failed_save_rerenders_with_the_users_selections_and_valid_markup(client
     [("weapon", "Shotgun_MG", {"slot__weapon_upgrade__0": "ScopeUpgrade"}), ("armor", "PredatorArmor", {})],
 )
 def test_create_still_works_for_weapon_and_armour(client, real, kind, base_key, attachments):
-    from app.models import CampaignBuild
 
     campaign = new_campaign("A", "wotc-standard")
     data = {"step": "save", "base_object_id": str(oid(base_key)), "name": NASTY_NAME, "purpose": NASTY_PURPOSE, "notes": NASTY_NOTES}
@@ -529,7 +528,8 @@ def test_create_still_works_for_weapon_and_armour(client, real, kind, base_key, 
     response = client.post(f"/campaigns/{campaign.id}/builds/{kind}/new", data=data)
 
     assert response.status_code == 302
-    build = CampaignBuild.query.filter_by(campaign_id=campaign.id, build_type=kind).one()
+    from app.services.builds import list_builds
+    build, = list_builds(campaign, kind)
     assert (build.name, build.purpose, build.notes, build.base_object_id) == (NASTY_NAME, NASTY_PURPOSE, NASTY_NOTES, oid(base_key))
     assert len(build.slots) == len(attachments)
     assert Page(client.get(edit_url(campaign, build)).get_data(as_text=True)).state()["baseId"] == oid(base_key)

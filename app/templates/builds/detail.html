@@ -14,11 +14,10 @@
     </div>
   </div>
   <div class="page-header__actions">
-    <a class="btn" href="{{ url_for('builds.edit_build', campaign_id=campaign.id, build_id=build.id) }}">Edit</a>
-    <form method="post" action="{{ url_for('builds.delete_build', campaign_id=campaign.id, build_id=build.id) }}" onsubmit="return this.querySelector('[name=unassign]') ? confirm('Unassign from {{ view.assigned | length }} soldier(s) and delete?') : confirm('Delete this build?');">
+    <a class="btn" href="{{ url_for('build_templates.edit', build_id=build.id) }}">Edit shared template</a>
+    <form method="post" action="{{ url_for('builds.delete_build', campaign_id=campaign.id, build_id=build.id) }}" onsubmit="return confirm('Remove this template from this campaign? The shared template will remain.');">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      {% if view.assigned %}<input type="hidden" name="unassign" value="1">{% endif %}
-      <button class="btn btn--danger" type="submit">Delete</button>
+      <button class="btn btn--danger" type="submit">Remove from campaign</button>
     </form>
   </div>
 </div>
@@ -29,7 +28,8 @@
 {% if not view.is_available %}
 <div class="av-banner av-banner--soft">
   <strong>PLANNED / NOT YET AVAILABLE.</strong> {{ view.missing | length }} item(s) in this build are not yet unlocked.
-  <a class="btn btn--sm" href="{{ url_for('research.unlock_path', campaign_id=campaign.id, object_id=view.missing[0].object_id) }}">Show Unlock Path</a>
+  <a class="btn btn--sm" href="{{ url_for('build_templates.index') }}">Check template dependencies</a>
+  {% if view.missing[0].type_slug %}<a class="btn btn--sm" href="{{ url_for('research.unlock_path', campaign_id=campaign.id, object_id=view.missing[0].object_id) }}">Show Unlock Path</a>{% endif %}
 </div>
 {% endif %}
 

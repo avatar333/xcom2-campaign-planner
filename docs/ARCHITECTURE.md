@@ -53,7 +53,7 @@ app/
     research.py             Research & Dependency Planner: browser, queue, validation, unlock path, graph payload, RecommendationProvider seam (ADR-0021)
     avenger.py              Avenger Facility Planner: grid init, configure/reset, facility options (effective catalog), assignment, build lifecycle, prerequisite + duplicate evaluation, summary (ADR-0020)
     soldiers.py             campaign soldier roster, ruleset-aware class/rank choices, default+actual stat provenance (ADR-0022)
-    builds.py               generic Weapon/Armour equipment builds: slots from catalog data, compatibility validation + manual override, availability, computed summary, build assignment (ADR-0022)
+    builds.py               global Build Templates and campaign selections; slots, compatibility, effective-catalog dependency availability and summaries (ADR-0023)
   importer/
     schema.py               JSON Schema for pack.json/objects.json/relationships.json
     validator.py             dry-run diagnostics (FR-SRC-7)

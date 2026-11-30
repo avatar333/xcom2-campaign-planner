@@ -5,10 +5,11 @@
 {% import "research/_macros.html" as rs %}
 <div class="page-header">
   <div>
-    <div class="page-header__eyebrow"><a href="{{ url_for('builds.index', campaign_id=campaign.id) }}">{{ campaign.name }} &middot; Build Library</a></div>
+    <div class="page-header__eyebrow"><a href="{{ url_for('build_templates.index') }}">Build Template Library</a></div>
     <h1 class="page-header__title">{{ 'Edit' if build else 'New' }} {{ type_spec.label }}</h1>
   </div>
 </div>
+{% if build %}{{ ui.alert('This is a shared Build Template. Changes affect all campaigns using it.', 'warning') }}{% if shared_campaigns %}<p>Used by {{ shared_campaigns | length }} campaign(s): {{ shared_campaigns | map(attribute='name') | join(', ') }}.</p>{% endif %}{% endif %}
 {% if error %}{{ ui.alert(error, "danger") }}{% endif %}
 {% if notice %}{{ ui.alert(notice, "warning") }}{% endif %}
 
@@ -121,7 +122,7 @@
     <div class="form-actions">
       <button type="button" class="btn" @click="step = 3">Back</button>
       <button class="btn btn--primary" type="submit" name="step" value="save" data-testid="save-build">Save Build</button>
-      <a class="btn" href="{{ url_for('builds.build_detail', campaign_id=campaign.id, build_id=build.id) if build else url_for('builds.index', campaign_id=campaign.id) }}">Cancel</a>
+      <a class="btn" href="{{ url_for('builds.build_detail', campaign_id=campaign.id, build_id=build.id) if build and campaign and not global_editor else url_for('build_templates.index') }}">Cancel</a>
     </div>
   </section>
 </form>

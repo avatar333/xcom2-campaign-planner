@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Build Template Library{% endblock %}
+{% block content %}
+{% import "_components/ui.html" as ui %}
+{% import "research/_macros.html" as rs %}
+<div class="page-header">
+  <div><div class="page-header__eyebrow">Build Library</div><h1 class="page-header__title">Build Template Library</h1><p class="page-header__subtitle">Shared templates across all campaigns.</p></div>
+  <div class="page-header__actions">{% if campaign %}<a class="btn" href="{{ url_for('builds.index', campaign_id=campaign.id) }}">Current Campaign Builds</a>{% endif %}{% for key, spec in build_types.items() %}<a class="btn btn--primary" href="{{ url_for('build_templates.new', build_type=key) }}">+ New {{ spec.label }}</a>{% endfor %}</div>
+</div>
+{% if error %}{{ ui.alert(error, 'danger') }}{% endif %}
+<form method="get" class="rs-filters">
+  <input class="form-control" name="q" value="{{ request.args.get('q', '') }}" placeholder="Search templates" aria-label="Search templates">
+  <select name="type" aria-label="Build type"><option value="">All types</option>{% for key, spec in build_types.items() %}<option value="{{ key }}" {{ 'selected' if request.args.get('type') == key }}>{{ spec.plural }}</option>{% endfor %}</select>
+  <select name="source" aria-label="Source dependency"><option value="">All sources</option>{% for source in sources %}<option value="{{ source.id }}" {{ 'selected' if request.args.get('source', type=int) == source.id }}>{{ source.name }}</option>{% endfor %}</select>
+  {% if campaign %}<select name="availability" aria-label="Availability"><option value="">All availability</option><option value="available" {{ 'selected' if request.args.get('availability') == 'available' }}>Available</option><option value="missing" {{ 'selected' if request.args.get('availability') == 'missing' }}>Missing dependencies</option></select><select name="association" aria-label="Campaign association"><option value="">All associations</option><option value="selected" {{ 'selected' if request.args.get('association') == 'selected' }}>Selected</option><option value="unselected" {{ 'selected' if request.args.get('association') == 'unselected' }}>Not selected</option></select>{% endif %}
+  <button class="btn" type="submit">Filter</button>
+</form>
+{% if cards %}<div class="bl-grid" data-testid="template-grid">
+{% for card in cards %}{% set build = card.build %}<article class="bl-card">
+  <div class="bl-card__type">{{ build_types[build.build_type].label if build.build_type in build_types else build.build_type }}</div>
+  <h2 class="bl-card__name">{{ build.name }}</h2>
+  {% if card.refs[0] %}<div class="cluster">{{ rs.art(card.refs[0], 'lg') }}<strong>{{ card.refs[0].name }}</strong></div>{% else %}<span>Unavailable base object #{{ build.base_object_id }}</span>{% endif %}
+  {% if build.purpose %}<div class="bl-card__purpose">{{ build.purpose }}</div>{% endif %}
+  <div class="bl-card__components">{% for ref in card.refs[1:] %}{% if ref %}<span title="{{ ref.name }}">{{ rs.art(ref, 'sm') }} {{ ref.name }}</span>{% else %}<span>Unavailable component</span>{% endif %}{% endfor %}</div>
+  <div class="cluster">{% for source in card.availability.sources %}{{ ui.badge(('MOD: ' if source.kind == 'workshop_mod' else '') ~ source.name, 'neutral') }}{% endfor %}{{ ui.badge((card.campaigns | length) ~ (' campaign' if card.campaigns | length == 1 else ' campaigns'), 'neutral') }}</div>
+  {% if card.campaigns %}<div class="text-small">Used by: {{ card.campaigns | map(attribute='name') | join(', ') }}</div>{% endif %}
+  {% if campaign %}<div>{% if card.availability.available %}{{ ui.badge('Available in current campaign', 'ready') }}{% else %}{{ ui.badge('Missing dependencies', 'warning') }}<div class="text-small">Missing: {% for source in card.availability.missing_sources %}{{ source.name }}{% if not loop.last %}, {% endif %}{% endfor %} {{ card.availability.missing_objects | join(', ') }} {{ card.availability.invalid_objects | join(', ') }}</div>{% endif %}</div><div class="text-small">{{ 'Selected for this campaign' if card.selected else 'Not selected for this campaign' }}</div>
+  {% if card.selected %}<a class="btn btn--sm" href="{{ url_for('builds.build_detail', campaign_id=campaign.id, build_id=build.id) }}">View / Edit</a><form method="post" action="{{ url_for('build_templates.remove', build_id=build.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn--sm" type="submit">Remove from campaign</button></form>{% else %}<form method="post" action="{{ url_for('build_templates.add', build_id=build.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% if not card.availability.available %}<div class="text-small">This build requires content that is not enabled or unavailable for this campaign.</div>{% endif %}<button class="btn btn--sm" type="submit">Add to Current Campaign Builds</button></form>{% endif %}{% endif %}
+  <a class="btn btn--sm" href="{{ url_for('build_templates.edit', build_id=build.id) }}">Edit shared template</a>
+  <form method="post" action="{{ url_for('build_templates.duplicate', build_id=build.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><label>Duplicate as <input class="form-control" name="name" value="{{ build.name }} - Copy" required></label><button class="btn btn--sm" type="submit">Duplicate Template</button></form>
+  <form method="post" action="{{ url_for('build_templates.delete', build_id=build.id) }}" onsubmit="return confirm('Delete this global template? Templates in use cannot be deleted.');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn--sm btn--danger" type="submit">Delete Template</button></form>
+</article>{% endfor %}</div>{% else %}{{ ui.empty_state('No templates found', 'Create a build or adjust your filters.') }}{% endif %}
+{% endblock %}

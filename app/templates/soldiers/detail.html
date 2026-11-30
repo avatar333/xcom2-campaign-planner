@@ -74,7 +74,8 @@
       </form>
     </div>
     {% endfor %}
-    <a class="btn btn--sm" href="{{ url_for('builds.index', campaign_id=campaign.id) }}">Manage builds&hellip;</a>
+    <a class="btn btn--sm" href="{{ url_for('builds.index', campaign_id=campaign.id) }}">Current Campaign Builds</a>
+    <a class="btn btn--sm" href="{{ url_for('build_templates.index') }}">Browse Build Template Library</a>
   </section>
 
   {% if soldier.notes %}
