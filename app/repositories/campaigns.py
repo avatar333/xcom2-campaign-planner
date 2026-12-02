@@ -40,5 +40,9 @@ def update_campaign(campaign: Campaign, **fields) -> Campaign:
 
 
 def delete_campaign(campaign: Campaign) -> None:
+    from app.models import CampaignPlanItem
+
+    CampaignPlanItem.query.filter_by(campaign_id=campaign.id).delete(synchronize_session=False)
+    db.session.flush()
     db.session.delete(campaign)
     db.session.commit()

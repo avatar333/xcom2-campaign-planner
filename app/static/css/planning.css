@@ -1,0 +1,14 @@
+.planning-requirements { width: min(94vw, 1400px); max-width: none; max-height: 95vh; color: #eaf2f8; background: #101a26; border: 1px solid #35d1e6; }
+.planning-requirements iframe { display: block; }
+.planning-graph-page .app-nav, .planning-graph-page .app-topbar { display: none; }
+.planning-graph-page .app-shell { display: block; }
+.planning-graph-page .app-main { margin: 0; width: 100%; }
+.planning-dialog { width: min(90vw, 680px); max-height: 90vh; }
+.planning-dialog form { display: grid; gap: .8rem; }
+.planning-dialog label { display: grid; gap: .25rem; }
+.planning-dialog select, .planning-dialog input, .planning-dialog textarea { width: 100%; }
+.planning-objective { margin: .8rem 0; padding: 1rem; }
+.planning-objective h3 { margin-top: 0; }
+.planning-object-art { width: 56px; height: 56px; object-fit: contain; }
+.planning-pick-preview > div:not([hidden]) { display: flex; align-items: center; gap: .75rem; padding: .5rem; }
+.planning-pick-preview img { width: 56px; height: 56px; object-fit: contain; }

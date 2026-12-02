@@ -13,6 +13,7 @@
   const COLOURS = {
     completed: "#59c97a", available: "#35d1e6", planned: "#8fb7ff",
     in_progress: "#e8b64c", blocked: "#ef5b5b", gate: "#b58cff",
+    missing_content: "#ef5b5b", unknown: "#a9a2b9",
   };
 
   const cy = cytoscape({
@@ -40,6 +41,8 @@
       { selector: "node.status-planned", style: { "border-color": COLOURS.planned, "border-width": 3, "border-style": "dashed" } },
       { selector: "node.status-in_progress", style: { "border-color": COLOURS.in_progress, "border-width": 6, "border-style": "double" } },
       { selector: "node.status-blocked", style: { "border-color": COLOURS.blocked, "border-width": 3, "border-style": "dotted", "background-color": "#1a1215" } },
+      { selector: "node.status-missing_content", style: { "border-color": COLOURS.missing_content, "border-width": 4, "border-style": "dashed", "background-color": "#1a1215" } },
+      { selector: "node.status-unknown", style: { "border-color": COLOURS.unknown, "border-width": 3, "border-style": "dotted" } },
       {
         selector: "node.is-target",
         style: { "border-width": 6, "underlay-color": "#5be8ff", "underlay-opacity": 0.28, "underlay-padding": 10, "font-weight": "bold" },
@@ -129,7 +132,7 @@
     const title = document.createElement("strong");
     title.textContent = node.data("name");
     const meta = document.createElement("span");
-    meta.textContent = " \u00b7 " + node.data("type") + " \u00b7 " + node.data("statusLabel");
+    meta.textContent = " \u00b7 " + node.data("type") + " \u00b7 " + node.data("statusLabel") + (node.data("source") ? " \u00b7 " + node.data("source") : "");
     const link = document.createElement("a");
     link.href = node.data("url");
     link.className = "btn btn--sm";

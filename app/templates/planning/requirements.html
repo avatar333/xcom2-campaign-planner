@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Requirements: {{ evaluation.label }}{% endblock %}
+{% block body_class %}planning-graph-page{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1 class="page-header__title">Requirements</h1><p>{{ evaluation.label }} · {{ campaign.name }}</p></div></div>
+{% if cycles %}<p class="alert alert--warning">Circular dependencies require review.</p>{% endif %}
+<section class="rs-console" aria-label="Dependency graph">
+  <div class="rs-console__bar"><span>Dependency graph</span><span><button class="btn btn--sm" type="button" id="rs-fit">Fit</button><button class="btn btn--sm" type="button" id="rs-dir">Orientation</button><label><input type="checkbox" id="rs-hide-done"> Hide completed</label></span></div>
+  <div id="rs-graph" class="rs-graph" role="img" aria-label="Requirement graph for {{ evaluation.label }}"></div>
+  <div id="rs-node-panel" class="rs-node-panel">Select a node for details.</div>
+</section>
+<h2>Requirements and sources</h2><ul>{% for node in graph.nodes %}{% if node.data.kind == 'object' %}<li>{{ node.data.name }} — {{ node.data.type }} — {{ node.data.source }} — {{ node.data.statusLabel }}</li>{% endif %}{% endfor %}</ul>
+{% if evaluation.blockers %}<h2>Blockers and unknowns</h2><ul>{% for blocker in evaluation.blockers %}<li>{{ blocker }}</li>{% endfor %}</ul>{% endif %}
+<script type="application/json" id="rs-graph-data">{{ graph | tojson }}</script>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/vendor/cytoscape.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/dagre.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/vendor/cytoscape-dagre.js') }}"></script>
+<script src="{{ url_for('static', filename='js/research_graph.js') }}"></script>
+{% endblock %}

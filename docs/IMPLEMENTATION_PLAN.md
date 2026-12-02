@@ -77,9 +77,11 @@ Goal: campaign-specific soldier roster (ruleset-aware class list and default sta
 
 **Definition of done**: the 14-point acceptance list of the Phase 7 brief — covered by `tests/test_builds_domain.py`, `test_soldiers_service.py`, `test_builds_service.py`, `test_soldiers_routes.py`.
 
-## 8. Phase 8 — Planning, events, strategy profiles
+## 8. Phase 8 — Campaign Planning Engine
 
-Goal: plans/plan items with blocked/ready derivation (reusing the Phase 6 evaluator), dashboard priorities/blocked panels, the Events log, and strategy profiles end-to-end behind the `RecommendationProvider` seam.
+**Status: implemented for the campaign-planning brief.** Campaign-scoped plan and objective CRUD, explicit intent, on-demand readiness, shared build/soldier references, requirement graphs and optional ordering use `ADR-0024`. Events and strategy recommendations are outside this brief; engineering and inventory remain later phases.
+
+Goal: plans/plan items with blocked/ready derivation reusing the Phase 6 evaluator and graph, without inventing strategic recommendations or assuming untracked inventory.
 
 **Definition of done**: Success criterion #3 passes and all FR-* marked **M** are implemented and tested.
 

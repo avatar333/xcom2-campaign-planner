@@ -24,11 +24,11 @@ def test_catalog_browse_route(client, seeded_db):
     assert b"Catalog" in response.data
 
 
-def test_planning_placeholder_route(client):
+def test_planning_requires_active_campaign(client):
     response = client.get("/planning/")
     assert response.status_code == 200
     assert b"Planning" in response.data
-    assert b"Phase 8" in response.data
+    assert b"No active campaign" in response.data
 
 
 def test_new_campaign_form_renders(client):

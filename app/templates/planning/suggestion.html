@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Suggested prerequisite order{% endblock %}
+{% block content %}
+<div class="page-header"><div><h1 class="page-header__title">Suggested Prerequisite Order</h1><p>{{ plan.name }} · {{ campaign.name }}</p></div></div>
+<p>This preview moves only objectives with mandatory dependencies. Alternative paths remain your choice; nothing changes until you apply it.</p>
+{% for alternative in alternatives %}<p class="alert alert--warning">{{ alternative }}</p>{% endfor %}
+<form method="post" action="{{ url_for('planning.apply_order', plan_id=plan.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><ol>{% for item in order %}<li>{{ labels[item.id] }}<input type="hidden" name="order" value="{{ item.id }}"></li>{% endfor %}</ol><button class="btn btn--primary" type="submit" {{ 'disabled' if has_cycle }}>Apply this order</button> <a class="btn" href="{{ url_for('planning.index') }}">Cancel</a></form>
+{% endblock %}

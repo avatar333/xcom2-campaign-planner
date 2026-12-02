@@ -17,6 +17,7 @@
   </div>
   <div class="page-header__actions">
     <a class="btn btn--primary" href="{{ url_for('research.unlock_path', campaign_id=campaign.id, object_id=ref.object_id) }}" data-testid="show-unlock-path">Show Unlock Path</a>
+    <a class="btn" href="{{ url_for('planning.index', target_type='catalog', object_id=ref.object_id) }}">Add to Plan</a>
     {% if ref.category == 'project' %}
       {% if ref.satisfied %}{{ rs.post_button(campaign, 'research.reopen', ref.object_id, 'Undo completion', next_url=request.path) }}
       {% else %}

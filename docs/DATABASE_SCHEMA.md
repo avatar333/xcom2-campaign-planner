@@ -294,7 +294,10 @@ Indexes: `INDEX(campaign_id, occurred_at)`. Append-only: no UPDATE/DELETE routes
 | id | INTEGER PK | |
 | campaign_id | INTEGER NOT NULL FK → campaigns.id ON DELETE CASCADE | |
 | name | TEXT NOT NULL | |
-| notes | TEXT NULL | |
+| notes, description | TEXT NULL | |
+| priority | TEXT NOT NULL DEFAULT 'normal' | user priority |
+| status | TEXT NOT NULL DEFAULT 'active' | user-declared plan state |
+| target_date | TEXT NULL | optional user-entered date |
 | created_at | TEXT NOT NULL | |
 | updated_at | TEXT NOT NULL | |
 
@@ -304,13 +307,17 @@ Indexes: `INDEX(campaign_id, occurred_at)`. Append-only: no UPDATE/DELETE routes
 | id | INTEGER PK | |
 | plan_id | INTEGER NOT NULL FK → campaign_plans.id ON DELETE CASCADE | |
 | campaign_id | INTEGER NOT NULL FK → campaigns.id ON DELETE CASCADE | denormalized for mandatory-campaign_id repository queries without a join |
-| catalog_object_id | INTEGER NOT NULL FK → catalog_objects.id ON DELETE RESTRICT | |
-| action_hint | TEXT NULL | free text, e.g. "equip on Sgt. Reyes" |
+| catalog_object_id | INTEGER NULL FK → catalog_objects.id ON DELETE RESTRICT | catalog target |
+| target_type | TEXT NOT NULL DEFAULT 'catalog' | `catalog`, `build`, `soldier`, or `manual` |
+| build_template_id | INTEGER NULL FK → build_templates.id ON DELETE RESTRICT | shared template target |
+| soldier_id | INTEGER NULL FK → campaign_soldiers.id ON DELETE RESTRICT | validated within the campaign |
+| intent_state | TEXT NOT NULL DEFAULT 'planned' | declared progress, independent of readiness |
+| action_hint | TEXT NULL | objective description |
 | priority | INTEGER NOT NULL DEFAULT 0 | |
 | sort_order | INTEGER NOT NULL DEFAULT 0 | |
 | rationale | TEXT NULL | |
 | depends_on_plan_item_id | INTEGER NULL FK → campaign_plan_items.id ON DELETE SET NULL | manual dependency, self-FK |
-| cached_status | TEXT NOT NULL DEFAULT 'unknown' | CHECK IN (`blocked`,`ready`,`done`,`unknown`) — recomputed, not hand-edited |
+| cached_status | TEXT NOT NULL DEFAULT 'unknown' | legacy field, not authoritative; readiness is computed on display |
 | created_at | TEXT NOT NULL | |
 | updated_at | TEXT NOT NULL | |
 
@@ -533,6 +540,7 @@ Resolved (Phase 2, see `IMPLEMENTATION_PLAN.md`): seeding is done by an idempote
 | `827415332929` | Phase 7: added `campaign_soldier_stats`, `campaign_builds`, `campaign_build_slots`, `campaign_soldier_builds` (§3.7.1/3.7.2) and `campaign_soldiers.surname`/`callsign`/`rank_object_id` (§3.7), `ADR-0022`. Pure additions; existing rows unaffected. |
 | `41940602ac87` | Phase 6: added `campaign_research_queue` (§3.11) and `campaign_object_state.completed_at` / `completion_sequence` (§3.3) for research tracking, `ADR-0021`. Pure additions; existing rows unaffected. |
 | `b19f063dd220` | Global build templates and campaign selections; copies each legacy build, slot and soldier assignment without merging. Downgrade requires restoring a backup (`ADR-0023`). |
+| `c82a1008f237` | Extends existing plans and objectives with declared intent and typed references. Preserves legacy self-dependencies and completion state; downgrade requires a backup (`ADR-0024`). |
 
 ## 11. Curated game-data population (Phase 4, see `docs/DATA_INGESTION.md`)
 

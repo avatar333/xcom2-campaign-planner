@@ -234,6 +234,10 @@ class CampaignPlan(Model, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String, nullable=False)
     notes: Mapped[str | None] = mapped_column(String, nullable=True)
+    description: Mapped[str | None] = mapped_column(String, nullable=True)
+    priority: Mapped[str] = mapped_column(String, nullable=False, default="normal", server_default="normal")
+    status: Mapped[str] = mapped_column(String, nullable=False, default="active", server_default="active")
+    target_date: Mapped[str | None] = mapped_column(String, nullable=True)
 
     campaign: Mapped[Campaign] = relationship(back_populates="plans")
     items: Mapped[list[CampaignPlanItem]] = relationship(
@@ -254,9 +258,13 @@ class CampaignPlanItem(Model, TimestampMixin):
     campaign_id: Mapped[int] = mapped_column(
         ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    catalog_object_id: Mapped[int] = mapped_column(
-        ForeignKey("catalog_objects.id", ondelete="RESTRICT"), nullable=False, index=True
+    catalog_object_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_objects.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+    target_type: Mapped[str] = mapped_column(String, nullable=False, default="catalog", server_default="catalog")
+    build_template_id: Mapped[int | None] = mapped_column(ForeignKey("build_templates.id", ondelete="RESTRICT"), nullable=True)
+    soldier_id: Mapped[int | None] = mapped_column(ForeignKey("campaign_soldiers.id", ondelete="RESTRICT"), nullable=True)
+    intent_state: Mapped[str] = mapped_column(String, nullable=False, default="planned", server_default="planned")
     action_hint: Mapped[str | None] = mapped_column(String, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

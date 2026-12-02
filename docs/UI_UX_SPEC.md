@@ -77,11 +77,10 @@ Reached from the left nav's **Research** entry. Three views over one data model.
 - **Unlock path** (`/research/path/<id>`; chosen from `/research/path/`, which lists every supported object type, or from the Catalog detail and Avenger facility screens): an interactive **dependency graph** (Cytoscape + dagre; orientation auto-chosen to keep nodes legible; Fit, orientation toggle, Hide completed; selecting a node highlights what it needs/feeds and offers "Open details"; double-click opens the object) beside a **text plan**: summary counts, *Needed on every route* (dependency order, with "can be done now"/"waits on earlier steps" and a Plan button), *Alternative routes* (each OR with all options; routes' route-specific steps collapsed), *Already satisfied*. Nodes show image/glyph, name, type and campaign status; **ANY ONE OF** diamond gates join alternative branches; arrows point requirement → dependent; resource inputs are dotted. Status uses **border style + text marker + colour** (✓ solid green, ◆ solid cyan, ○ dashed blue, ▶ double amber, ✕ dotted red, ★ target glow). A circular dependency in modded data shows a red warning and red dashed edges; everything else still renders.
 - No recommendations are shown; the layout leaves no section for them until a strategy provider exists.
 
-### 3.4 Plans (`/campaigns/<id>/plans`)
-- Plan selector (a campaign can have multiple named plans), "+ New Plan".
-- Plan items as a reorderable (drag-and-drop, progressive JS; falls back to up/down buttons without JS) list: object image+name, action hint text, priority stepper, status badge (`blocked`/`ready`/`done`), manual-dependency indicator.
-- "+ Add item" → modal: object picker (same card-with-image-and-name component as Catalog, searchable), action hint, rationale, priority, optional "depends on" picker scoped to the same plan.
-- Clicking a blocked item's badge opens the requirement-tree drawer (§3.3) pre-scoped to that object.
+### 3.4 Plans (`/planning/`)
+The selected campaign has multiple plans with editable intent, priorities and up/down ordering. The add-objective dialog supports catalog objects, shared templates, soldiers and manual tasks; missing sources remain selectable. Objective cards display derived readiness separately from user progress and offer the existing research graph in a requirements dialog. The optional ordering preview is applied only on confirmation.
+
+The selector includes text search and an image preview. The planning requirements drawer reuses the research graph renderer and includes missing-source nodes, including requirements authored by a missing target's own source.
 
 ### 3.5 Requirement tree drawer
 Shared component (§3.3) also reachable standalone from Dashboard's "Blocked" panel — same drawer, different entry point.

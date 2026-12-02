@@ -21,6 +21,7 @@ from app.extensions import db
 from app.models import (
     Campaign,
     CampaignBuild,
+    CampaignPlanItem,
     CampaignSoldier,
     CampaignSoldierBuild,
     CampaignSoldierStat,
@@ -273,6 +274,9 @@ def update_soldier(
 
 def delete_soldier(campaign: Campaign, soldier: CampaignSoldier) -> None:
     _own(campaign, soldier)
+    objectives = CampaignPlanItem.query.filter_by(soldier_id=soldier.id).all()
+    if objectives:
+        raise SoldierError("Remove this soldier's plan objectives before deleting: " + ", ".join(row.plan.name for row in objectives))
     db.session.delete(soldier)
     db.session.commit()
 

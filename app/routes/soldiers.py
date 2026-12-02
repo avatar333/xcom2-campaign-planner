@@ -141,7 +141,10 @@ def delete_soldier(campaign_id: int, soldier_id: int):
     soldier = soldiers_service.get_soldier(campaign, soldier_id)
     if soldier is None:
         abort(404)
-    soldiers_service.delete_soldier(campaign, soldier)
+    try:
+        soldiers_service.delete_soldier(campaign, soldier)
+    except SoldierError as exc:
+        return redirect(url_for("soldiers.soldier_detail", campaign_id=campaign.id, soldier_id=soldier.id, error=str(exc)))
     return redirect(url_for("soldiers.index", campaign_id=campaign.id))
 
 

@@ -36,6 +36,7 @@ from app.models import (
     CampaignBuild,
     CampaignBuildSelection,
     CampaignBuildSlot,
+    CampaignPlanItem,
     CampaignSoldier,
     CampaignSoldierBuild,
     CatalogRelationship,
@@ -526,10 +527,12 @@ def remove_from_campaign(campaign: Campaign, build: CampaignBuild) -> None:
 def delete_template(build: CampaignBuild) -> None:
     selections = CampaignBuildSelection.query.filter_by(build_id=build.id).all()
     assigned = CampaignSoldierBuild.query.filter_by(build_id=build.id).all()
-    if selections or assigned:
+    objectives = CampaignPlanItem.query.filter_by(build_template_id=build.id).all()
+    if selections or assigned or objectives:
         names = [db.session.get(Campaign, row.campaign_id).name for row in selections]
         soldiers = [db.session.get(CampaignSoldier, row.soldier_id).name for row in assigned]
-        raise BuildError("Remove this template from all campaigns and soldiers before deleting it: " + ", ".join(names + soldiers))
+        plans = [row.plan.name for row in objectives if row.plan is not None]
+        raise BuildError("Remove this template from all campaigns, soldiers and plan objectives before deleting it: " + ", ".join(names + soldiers + plans))
     db.session.delete(build)
     db.session.commit()
 

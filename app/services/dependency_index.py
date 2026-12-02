@@ -181,8 +181,9 @@ class DependencyIndex:
     expressions and recorded progress. Built once and reused so a page render
     does a bounded number of queries and every part of it agrees."""
 
-    def __init__(self, campaign: Campaign) -> None:
+    def __init__(self, campaign: Campaign, *, include_missing_requirements: bool = False) -> None:
         self.campaign = campaign
+        self.include_missing_requirements = include_missing_requirements
         self.effective = effective_catalog_service.get_effective_catalog(
             campaign.id, version=campaign.effective_catalog_version
         )
@@ -319,10 +320,36 @@ class DependencyIndex:
                 result[winner_id] = []
         return result
 
+    def missing_object_roots(self, object_id: int) -> list[RequirementNode]:
+        obj = db.session.get(CatalogObject, object_id)
+        if obj is None:
+            return []
+        slug_by_type = {item.id: item.slug for item in CatalogRelationshipType.query.all()}
+        wanted = [key for key, slug in slug_by_type.items() if slug in REQUIREMENT_RELATIONSHIP_SLUGS]
+        sources = self.enabled_source_ids | {obj.source_id}
+        edges = (CatalogRelationship.query.filter(CatalogRelationship.target_object_id == object_id,
+                 CatalogRelationship.relationship_type_id.in_(wanted), CatalogRelationship.source_pack_id.in_(sources))
+                 .order_by(CatalogRelationship.sort_order, CatalogRelationship.id).all())
+        groups = (CatalogPrerequisiteGroup.query.filter(CatalogPrerequisiteGroup.target_object_id == object_id,
+                  CatalogPrerequisiteGroup.parent_group_id.is_(None), CatalogPrerequisiteGroup.source_pack_id.in_(sources))
+                  .order_by(CatalogPrerequisiteGroup.id).all())
+        return self._roots_from(object_id, edges, groups, slug_by_type)
+
     def _leaf(self, object_id: int, kind: str, amount, dependent: int) -> RequirementLeaf | None:
         winner = self.winner_of(object_id)
-        if winner is None or winner == dependent:
-            return None  # requirement is not part of this campaign's catalog (or self-reference)
+        if winner is None and self.include_missing_requirements:
+            obj = db.session.get(CatalogObject, object_id)
+            return RequirementLeaf(
+                object_id=object_id,
+                name=obj.name if obj else f"Unknown object #{object_id}",
+                kind=kind,
+                gating=kind not in NON_GATING_RELATIONSHIP_SLUGS and (
+                    obj is None or self.type_by_id[obj.type_id].slug not in NON_GATING_TYPE_SLUGS
+                ),
+                amount=float(amount) if amount is not None else None,
+            )
+        if winner is None or (winner == dependent and not self.include_missing_requirements):
+            return None
         entry = self.effective[winner]
         gating = kind not in NON_GATING_RELATIONSHIP_SLUGS and (
             self.type_by_id[entry["type_id"]].slug not in NON_GATING_TYPE_SLUGS

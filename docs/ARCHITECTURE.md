@@ -80,6 +80,8 @@ tests/
 
 **Dependency direction**: `routes → services → (domain, repositories) → sqlite3`. `domain/*` never imports `repositories`, Flask, or SQL — it operates on plain dataclasses/dicts passed in, which is what keeps it unit-testable without a DB and keeps "no XCOM content in Python" honest (domain code has zero awareness of what a "Magnetic Rifle" is, only of objects/types/relationships-the-shapes).
 
+**Phase 8:** `app/services/planning.py` derives objective readiness at read time from `DependencyIndex`, the requirement evaluator, dependency graph and shared build references. Declared progress is separate; untracked resource and inventory facts are unknown. No strategy recommendation service is involved (`ADR-0024`).
+
 **Phase 3 amendment**: the catalog/content-source/asset/relationship/import-export seams described above are now implemented, with the following naming/scope adjustments against the original module sketch (kept here so the sketch and reality stay in sync for the next session):
 - `app/domain/effective_catalog.py` exists as planned (pure resolver, `ADR-0013`); `app/services/effective_catalog.py` wraps it with DB loading + an in-process cache keyed by `(campaign_id, effective_catalog_version)`. `app/domain/requirements.py`/`app/domain/plans.py` are **not yet built** — they belong to the future planning phase and are out of scope here (per the Phase 3 brief: "do not yet build the campaign progression/recommendation engine").
 - `app/repositories/` gained `catalog_objects.py`, `catalog_relationships.py`, `object_types.py`, `assets.py`, `campaign_sources.py` as planned; `campaign_state.py`/`campaign_plans.py`/`campaign_soldiers.py`/`strategy.py` remain future work (no campaign progression tracking yet).
