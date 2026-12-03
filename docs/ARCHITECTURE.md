@@ -80,6 +80,8 @@ tests/
 
 **Dependency direction**: `routes → services → (domain, repositories) → sqlite3`. `domain/*` never imports `repositories`, Flask, or SQL — it operates on plain dataclasses/dicts passed in, which is what keeps it unit-testable without a DB and keeps "no XCOM content in Python" honest (domain code has zero awareness of what a "Magnetic Rifle" is, only of objects/types/relationships-the-shapes).
 
+**Phase 9:** `app/services/engineering.py` provides campaign-scoped work orders, source-aware requirements and completion records. `DependencyIndex` consumes completed project and upgrade facts; the Avenger grid remains authoritative for construction. Outputs are a future Inventory interface, not balances (`ADR-0025`; `ENGINEERING_SPEC.md` describes the Phase 10 boundary).
+
 **Phase 8:** `app/services/planning.py` derives objective readiness at read time from `DependencyIndex`, the requirement evaluator, dependency graph and shared build references. Declared progress is separate; untracked resource and inventory facts are unknown. No strategy recommendation service is involved (`ADR-0024`).
 
 **Phase 3 amendment**: the catalog/content-source/asset/relationship/import-export seams described above are now implemented, with the following naming/scope adjustments against the original module sketch (kept here so the sketch and reality stay in sync for the next session):

@@ -357,6 +357,10 @@ One tracked stat of one soldier. `default_value` is the catalog class default ca
 
 Constraints: `UNIQUE(soldier_id, stat_key)`. Indexes: `campaign_id`, `soldier_id`.
 
+### 3.7.3 Engineering work orders (`ADR-0025`)
+
+`engineering_work_orders` contains campaign and target catalog foreign keys, an optional Avenger cell and original facility reference, work type, requested/completed quantities, user progress, priority/order, dates, notes and timestamps. Campaign/cell deletion cascades; catalog references restrict deletion. Positive and bounded quantities and valid progress are checked. `engineering_outcomes` records player-confirmed catalog outputs and quantities; `engineering_expenditures` records player-confirmed materials and amounts. Both cascade with their order. These tables are not an inventory or balance ledger.
+
 ### 3.7.2 Shared build templates and campaign selections (`ADR-0023`)
 The generic equipment-build model: `Build -> base catalog object -> typed slots -> attached catalog objects`, plus the assignment of a build to a soldier.
 
@@ -541,6 +545,7 @@ Resolved (Phase 2, see `IMPLEMENTATION_PLAN.md`): seeding is done by an idempote
 | `41940602ac87` | Phase 6: added `campaign_research_queue` (§3.11) and `campaign_object_state.completed_at` / `completion_sequence` (§3.3) for research tracking, `ADR-0021`. Pure additions; existing rows unaffected. |
 | `b19f063dd220` | Global build templates and campaign selections; copies each legacy build, slot and soldier assignment without merging. Downgrade requires restoring a backup (`ADR-0023`). |
 | `c82a1008f237` | Extends existing plans and objectives with declared intent and typed references. Preserves legacy self-dependencies and completion state; downgrade requires a backup (`ADR-0024`). |
+| `d39a091a1200` | Adds campaign Engineering work orders, reported outcomes and expenditures. Downgrade deliberately requires backup restoration (`ADR-0025`). |
 
 ## 11. Curated game-data population (Phase 4, see `docs/DATA_INGESTION.md`)
 

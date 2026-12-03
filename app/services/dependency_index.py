@@ -468,6 +468,10 @@ class DependencyIndex:
                 merge(row.catalog_object_id, RECORDED_IN_PROGRESS)
         for object_id in self.queue_ids():
             merge(object_id, RECORDED_PLANNED)
+        from app.services.engineering import completed_project_ids
+
+        for object_id in completed_project_ids(self.campaign):
+            merge(object_id, RECORDED_COMPLETED)
         for cell in CampaignAvengerCell.query.filter_by(campaign_id=self.campaign.id).all():
             if cell.facility_object_id is None:
                 continue

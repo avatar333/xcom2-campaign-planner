@@ -37,6 +37,8 @@ from app.models.catalog import (
     ContentSource,
     ContentSourceRelation,
 )
+from app.models.engineering import EngineeringExpenditure, EngineeringOutcome, EngineeringWorkOrder
+from app.models.inventory import InventoryAllocation, InventoryEngineeringReview, InventoryTransaction
 from app.models.strategy import StrategyProfile, StrategyRecommendation
 
 __all__ = [
@@ -69,6 +71,12 @@ __all__ = [
     "CatalogSoldierStatProfile",
     "ContentSource",
     "ContentSourceRelation",
+    "EngineeringExpenditure",
+    "EngineeringOutcome",
+    "EngineeringWorkOrder",
+    "InventoryAllocation",
+    "InventoryEngineeringReview",
+    "InventoryTransaction",
     "ObjectAsset",
     "StrategyProfile",
     "StrategyRecommendation",

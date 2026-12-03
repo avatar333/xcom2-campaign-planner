@@ -600,13 +600,14 @@ def _validated_room_id(ctx: _Context, room_object_id: int) -> int:
     return winner
 
 
-def set_room_state(campaign: Campaign, coordinate: str, room_object_id: int | None) -> None:
+def set_room_state(campaign: Campaign, coordinate: str, room_object_id: int | None, *, commit: bool = True) -> None:
     cell = _cell_for_update(campaign, coordinate)
     if room_object_id is None:
         cell.room_state_object_id = None
     else:
         cell.room_state_object_id = _validated_room_id(_Context(campaign), room_object_id)
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def configure_layout(campaign: Campaign, room_by_coordinate: dict[str, int]) -> int:
@@ -691,14 +692,15 @@ def assign_facility(
     db.session.commit()
 
 
-def set_build_state(campaign: Campaign, coordinate: str, build_state: str) -> None:
+def set_build_state(campaign: Campaign, coordinate: str, build_state: str, *, commit: bool = True) -> None:
     if build_state not in ASSIGNABLE_BUILD_STATES:
         raise FacilityAssignmentError(f"'{build_state}' is not a valid build state.")
     cell = _cell_for_update(campaign, coordinate)
     if cell.facility_object_id is None:
         raise FacilityAssignmentError("Choose a facility for this cell before setting its build state.")
     cell.build_state = build_state
-    db.session.commit()
+    if commit:
+        db.session.commit()
 
 
 def clear_facility(campaign: Campaign, coordinate: str) -> None:

@@ -213,7 +213,20 @@ def facility_detail(campaign_id: int, object_id: int):
         detail = avenger_service.get_facility_detail(campaign, object_id, for_coordinate=coordinate)
     except AvengerGridError:
         abort(404)
-    return render_template("avenger/_facility_detail.html", campaign=campaign, detail=detail)
+    from app.extensions import db
+    from app.models import CatalogObject
+    from app.repositories import avenger_cells
+    from app.services import engineering
+    from app.services.dependency_index import DependencyIndex
+
+    cell = avenger_cells.get_cell(campaign.id, coordinate.upper()) if coordinate else None
+    upgrade_orders = []
+    if cell and cell.facility_object_id and DependencyIndex(campaign).winner_of(cell.facility_object_id) == detail.option.object_id:
+        upgrade_orders = [(order, obj.name if obj else 'Unknown upgrade')
+                          for order in engineering.facility_upgrade_orders(campaign, cell.id)
+                          for obj in [db.session.get(CatalogObject, order.target_object_id)]]
+    return render_template("avenger/_facility_detail.html", campaign=campaign, detail=detail,
+                           selected_cell=cell, upgrade_orders=upgrade_orders)
 
 
 @avenger_bp.route("/prerequisites/<int:object_id>", methods=["POST"])

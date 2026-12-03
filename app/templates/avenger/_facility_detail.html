@@ -17,6 +17,7 @@
     </dl>
     {% if f.ruleset_note %}<p class="text-small text-muted">{{ f.ruleset_note }}</p>{% endif %}
 
+    {% if selected_cell and upgrade_orders %}<h5>Engineering upgrade work · {{ selected_cell.coordinate }}</h5><ul>{% for order, name in upgrade_orders %}<li>{{ name }} — {{ order.progress|replace('_', ' ')|title }} <a href="{{ url_for('engineering.index', campaign_id=campaign.id, tab='queue', open=order.id) }}">View work</a></li>{% endfor %}</ul>{% endif %}
     <h5>Upgrades</h5>
     {% if detail.upgrades %}
       <ul>{% for u in detail.upgrades %}<li>{{ u.name }}</li>{% endfor %}</ul>
@@ -24,7 +25,7 @@
       <p class="text-small text-muted">No upgrades recorded in the catalog for this facility.</p>
     {% endif %}
 
-    <p><a class="btn btn--sm" href="{{ url_for('research.unlock_path', campaign_id=campaign.id, object_id=f.object_id) }}" data-testid="facility-show-unlock-path">Show Unlock Path</a> <a class="btn btn--sm" href="{{ url_for('planning.index', target_type='catalog', object_id=f.object_id) }}">Add to Plan</a></p>
+    <p><a class="btn btn--sm" href="{{ url_for('research.unlock_path', campaign_id=campaign.id, object_id=f.object_id) }}" data-testid="facility-show-unlock-path">Show Unlock Path</a> <a class="btn btn--sm" href="{{ url_for('planning.index', target_type='catalog', object_id=f.object_id) }}">Add to Plan</a> <a class="btn btn--sm" href="{{ url_for('engineering.index', campaign_id=campaign.id, tab='facilities', work_type='facility_construction', object_id=f.object_id, cell_id=selected_cell.id if selected_cell else none) }}">Engineering work</a></p>
     <h5>Prerequisites</h5>
     {% if detail.prerequisite_leaves %}
       <ul>{% for p in detail.prerequisite_leaves %}<li>{{ p.name }}</li>{% endfor %}</ul>

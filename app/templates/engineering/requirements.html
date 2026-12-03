@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% block title %}Engineering Requirements{% endblock %}
+{% block body_class %}planning-graph-page{% endblock %}
+{% block content %}
+<h1>Requirements: {{ obj.name if obj else 'Unknown object' }}</h1>
+{% if cycles %}<p class="alert alert--warning">Circular prerequisites require review.</p>{% endif %}
+<section class="rs-console"><div class="rs-console__bar"><button class="btn btn--sm" type="button" id="rs-fit">Fit</button><button class="btn btn--sm" type="button" id="rs-dir">Orientation</button><label><input type="checkbox" id="rs-hide-done"> Hide completed</label></div><div id="rs-graph" class="rs-graph" role="img" aria-label="Engineering requirement graph"></div><div id="rs-node-panel" class="rs-node-panel">Select a node for details.</div></section>
+<ul>{% for node in graph.nodes %}{% if node.data.kind == 'object' %}<li>{{ node.data.name }} · {{ node.data.source }} · {{ node.data.statusLabel }}</li>{% endif %}{% endfor %}</ul>
+<script type="application/json" id="rs-graph-data">{{ graph | tojson }}</script>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/vendor/cytoscape.min.js') }}"></script><script src="{{ url_for('static', filename='js/vendor/dagre.min.js') }}"></script><script src="{{ url_for('static', filename='js/vendor/cytoscape-dagre.js') }}"></script><script src="{{ url_for('static', filename='js/research_graph.js') }}"></script>{% endblock %}

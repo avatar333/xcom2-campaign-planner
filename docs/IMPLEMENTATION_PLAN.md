@@ -85,9 +85,11 @@ Goal: plans/plan items with blocked/ready derivation reusing the Phase 6 evaluat
 
 **Definition of done**: Success criterion #3 passes and all FR-* marked **M** are implemented and tested.
 
-## 9. Phase 9 — Platform hardening
+## 9. Phase 9 — Engineering
 
-Goal: backup/export, pack re-import regression, security/accessibility pass, coverage check.
+**Phase 9A/9B:** Backend work orders, outcomes, prerequisites, Avenger coordination, Engineering dashboard and Planning/Avenger/build links are implemented. **Phase 9C:** integration audit, migration/integrity checks and automated/browser verification completed; Phase 10 contracts are documented in `ENGINEERING_SPEC.md`. No inventory ledger is included. The earlier platform-hardening goal remains separately scheduled.
+
+Goal: ruleset-aware Engineering work planning and completion, followed by an Engineering interface.
 
 **Definition of done**: all 5 success criteria in `PRODUCT_SPEC.md` §7 pass as automated tests; NFR checklist signed off.
 
