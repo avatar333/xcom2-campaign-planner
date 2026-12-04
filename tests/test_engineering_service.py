@@ -296,7 +296,7 @@ def test_migration_preserves_phase8_campaign_and_build_data(tmp_path, monkeypatc
         item = planning.add_item(campaign, plan, target_type='build', build_id=build.id)
         ids = campaign.id, build.id, soldier.id, plan.id, item.id
         db.session.remove()
-        command.upgrade(config, 'head')
+        command.upgrade(config, 'd39a091a1200')
         with db.engine.connect() as connection:
             assert connection.execute(text('SELECT campaign_id, name FROM campaign_plans WHERE id = :id'), {'id': ids[3]}).one() == (ids[0], 'Existing plan')
             assert connection.execute(text('SELECT build_template_id FROM campaign_plan_items WHERE id = :id'), {'id': ids[4]}).scalar_one() == ids[1]

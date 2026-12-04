@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
 
-from app.domain.requirements import evaluate_requirements
 from app.extensions import db
 from app.models import (
     CampaignAvengerCell,
@@ -295,12 +293,15 @@ def evaluate_order(campaign, order):
     roots = index.roots_for(winner)
     facts = index.facts()
     satisfied = {object_id for object_id, fact in facts.items() if fact.recorded == "completed" or fact.override_satisfied}
+    from app.services import inventory
+
     status, explained, _ = evaluate_catalog_readiness(index, winner)
-    result = evaluate_requirements(roots, satisfied)
-    blockers = tuple(dict.fromkeys([entry.description for entry in result.unmet] + [reason for reason in explained if 'not tracked' not in reason and reason != 'Ownership or engineering is not tracked']))
     materials = _resource_requirements(index, winner, order.quantity_requested, attrs)
-    unknown = [f"Availability of {item.name} is not tracked" for item in materials]
-    unknown.extend(reason for reason in explained if 'not tracked' in reason and reason != 'Ownership or engineering is not tracked')
+    affordability = inventory.evaluate_requirements_for_inventory(campaign, roots, quantity=order.quantity_requested, cost_basis=attrs.get('cost_basis'), satisfied_ids=satisfied)
+    blockers = tuple(affordability.descriptions) if affordability.state in ('shortage', 'missing_content') else ()
+    unknown = list(affordability.descriptions) if affordability.state == 'unknown' else []
+    if status == 'blocked' and affordability.state == 'satisfied':
+        blockers += tuple(reason for reason in explained if 'not tracked' not in reason and reason != 'Ownership or engineering is not tracked')
     if attrs.get("cost_known") is not True or any(item.amount is None or item.total is None for item in materials):
         unknown.append("Resource cost is unknown or incomplete")
     if order.cell_id is not None:
@@ -394,23 +395,66 @@ def set_progress(campaign, order, progress, *, quantity_completed=None):
     db.session.commit()
 
 
-def record_outcome(campaign, order, *, object_id, quantity, notes=None):
+def record_outcome(campaign, order, *, object_id, quantity, notes=None, request_key=None):
+    from app.services import inventory
+
     _own(campaign, order)
     if order.progress != "completed":
         raise EngineeringError("Record outcomes after work is completed.")
     if db.session.get(CatalogObject, object_id) is None or not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
         raise EngineeringError("Choose a valid outcome and positive quantity.")
-    outcome = EngineeringOutcome(work_order_id=order.id, catalog_object_id=object_id, quantity=quantity, notes=(notes or "").strip() or None)
-    db.session.add(outcome)
-    db.session.commit()
-    return outcome
+    try:
+        inventory._lock()
+        if request_key is not None and (not isinstance(request_key, str) or not request_key.strip() or len(request_key) > 200):
+            raise EngineeringError("Invalid request key.")
+        existing = EngineeringOutcome.query.filter_by(request_key=request_key).first() if request_key else None
+        if existing:
+            if (existing.work_order_id, existing.catalog_object_id, existing.quantity) != (order.id, object_id, quantity):
+                raise EngineeringError("Request key was already used for another outcome.")
+            db.session.commit()
+            return existing
+        outcome = EngineeringOutcome(work_order_id=order.id, catalog_object_id=object_id, quantity=quantity, notes=(notes or "").strip() or None, request_key=request_key)
+        db.session.add(outcome)
+        db.session.flush()
+        inventory._review_locked(campaign, f"outcome:{outcome.id}", "apply", commit=False)
+        db.session.commit()
+        return outcome
+    except Exception:
+        db.session.rollback()
+        raise
 
 
-def record_expenditure(campaign, order, *, object_id, amount, unit=None):
+def record_expenditure(campaign, order, *, object_id, amount, unit=None, request_key=None):
+    from app.services import inventory
+
     _own(campaign, order)
-    if db.session.get(CatalogObject, object_id) is None or isinstance(amount, bool) or not isinstance(amount, (int, float)) or not isfinite(amount) or amount < 0:
-        raise EngineeringError("Choose a valid material and non-negative amount.")
-    expenditure = EngineeringExpenditure(work_order_id=order.id, catalog_object_id=object_id, amount=amount, unit=unit)
-    db.session.add(expenditure)
-    db.session.commit()
-    return expenditure
+    if db.session.get(CatalogObject, object_id) is None:
+        raise EngineeringError("Choose a valid material.")
+    try:
+        amount_micros = inventory._micros(amount, discrete=(unit or "item") == "item")
+    except inventory.InventoryError as error:
+        raise EngineeringError(str(error)) from error
+    if amount_micros <= 0:
+        raise EngineeringError("Actual expenditure must be positive.")
+    try:
+        inventory._lock()
+        if request_key is not None and (not isinstance(request_key, str) or not request_key.strip() or len(request_key) > 200):
+            raise EngineeringError("Invalid request key.")
+        existing = EngineeringExpenditure.query.filter_by(request_key=request_key).first() if request_key else None
+        if existing:
+            if (existing.work_order_id, existing.catalog_object_id, inventory._micros(existing.amount_decimal if existing.amount_decimal is not None else str(existing.amount)), existing.unit) != (order.id, object_id, amount_micros, unit):
+                raise EngineeringError("Request key was already used for another expenditure.")
+            db.session.commit()
+            return existing
+        from decimal import Decimal
+
+        precise_amount = str(Decimal(amount_micros) / inventory.SCALE)
+        expenditure = EngineeringExpenditure(work_order_id=order.id, catalog_object_id=object_id, amount=float(precise_amount), amount_decimal=precise_amount, unit=unit, request_key=request_key)
+        db.session.add(expenditure)
+        db.session.flush()
+        inventory._review_locked(campaign, f"expenditure:{expenditure.id}", "apply", unit=unit, commit=False)
+        db.session.commit()
+        return expenditure
+    except Exception:
+        db.session.rollback()
+        raise

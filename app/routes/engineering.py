@@ -99,8 +99,10 @@ def index(campaign_id):
             if any(ref == order.target_object_id or (target_winner is not None and index.winner_of(ref) == target_winner) for ref in refs):
                 plans_by_id[plan.id] = plan
         plans = list(plans_by_id.values())
+        from uuid import uuid4
+
         cards.append({"order": order, "obj": obj, "source": source, "kind": kind,
-                      "view": view, "cell": cell, "plans": plans})
+                      "view": view, "cell": cell, "plans": plans, "request_key": uuid4().hex})
     counts = Counter(card["view"].progress for card in cards)
     counts["total"] = len(cards)
     counts["blocked"] = sum(card["view"].readiness == "blocked" for card in cards)
@@ -258,11 +260,14 @@ def delete(campaign_id, order_id):
 def outcome(campaign_id, order_id):
     campaign = _campaign(campaign_id)
     order = _order(campaign, order_id)
+    from app.services.inventory import InventoryError
+
     try:
         engineering.record_outcome(campaign, order, object_id=request.form.get("object_id", type=int),
-                                   quantity=request.form.get("quantity", type=int), notes=request.form.get("notes"))
-        flash("Actual outcome recorded; inventory was not changed.", "success")
-    except engineering.EngineeringError as error:
+                                   quantity=request.form.get("quantity", type=int), notes=request.form.get("notes"),
+                                   request_key=request.form.get("request_key") or None)
+        flash("Actual outcome recorded in the inventory ledger; an untracked total remains unknown.", "success")
+    except (engineering.EngineeringError, InventoryError) as error:
         flash(str(error), "danger")
     return _redirect(campaign, order=order.id)
 

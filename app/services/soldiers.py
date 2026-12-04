@@ -277,6 +277,10 @@ def delete_soldier(campaign: Campaign, soldier: CampaignSoldier) -> None:
     objectives = CampaignPlanItem.query.filter_by(soldier_id=soldier.id).all()
     if objectives:
         raise SoldierError("Remove this soldier's plan objectives before deleting: " + ", ".join(row.plan.name for row in objectives))
+    from app.models import InventoryAllocation
+
+    if InventoryAllocation.query.filter_by(soldier_id=soldier.id).first():
+        raise SoldierError("This soldier has inventory allocation history and cannot be deleted; retire the soldier instead.")
     db.session.delete(soldier)
     db.session.commit()
 

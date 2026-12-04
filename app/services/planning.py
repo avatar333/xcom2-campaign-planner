@@ -4,9 +4,7 @@ from app.domain.dependency_graph import ObjectFacts, build_dependency_graph
 from app.domain.requirements import (
     RequirementGroup,
     RequirementLeaf,
-    evaluate_requirements,
     iter_leaves,
-    node_is_met,
 )
 from app.extensions import db
 from app.models import (
@@ -163,16 +161,11 @@ def _object_evaluation(index, object_id):
     recorded = {key for key, fact in facts.items() if fact.recorded == "completed"}
     explicit = recorded | {key for key, fact in facts.items() if fact.override_satisfied}
     requirements = index.roots_for(winner)
-    strict_roots = [_strict_requirement(root) for root in requirements]
-    strict = evaluate_requirements(strict_roots, explicit)
-    optimistic = evaluate_requirements(requirements, explicit)
-    missing = [entry.description for entry in optimistic.unmet]
-    unknown = []
-    for entry in strict.unmet:
-        for leaf in entry.leaves:
-            original_leaves = [original for root in requirements for original in iter_leaves(root) if original.object_id == leaf.object_id]
-            if any(not original.gating for original in original_leaves):
-                unknown.append(f"{leaf.name}: resources or inventory not tracked")
+    from app.services import inventory
+
+    stock = inventory.evaluate_requirements_for_inventory(index.campaign, requirements, satisfied_ids=explicit)
+    missing = list(stock.descriptions) if stock.state in ('shortage', 'missing_content') else []
+    unknown = list(stock.descriptions) if stock.state == 'unknown' else []
     pending = [(winner, False)]
     visited = set()
     seen = set()
@@ -188,13 +181,14 @@ def _object_evaluation(index, object_id):
         nodes = [(root, optional) for root in index.roots_for(dependent)]
         while nodes:
             node, branch_optional = nodes.pop()
-            if node_is_met(node, explicit):
+            node_result = inventory.evaluate_requirements_for_inventory(index.campaign, [node], satisfied_ids=explicit)
+            if node_result.state == 'satisfied':
                 continue
             if isinstance(node, RequirementGroup):
                 nodes.extend((child, branch_optional or (node.logic == "OR" and len(node.members) > 1))
                              for child in reversed(node.members))
                 continue
-            if not node.gating:
+            if node.kind in ('requires_resource', 'requires_item', 'requires_inventory', 'requires_owned') or not node.gating:
                 continue
             resolved = index.winner_of(node.object_id)
             if resolved is not None:
@@ -211,19 +205,19 @@ def _object_evaluation(index, object_id):
             continue
         fact = facts[candidate]
         candidate_roots = index.roots_for(candidate)
+        candidate_stock = inventory.evaluate_requirements_for_inventory(index.campaign, candidate_roots, satisfied_ids=explicit)
         if (fact.type_slug in ("research_project", "autopsy_project", "technology", "facility")
-                and fact.recorded != "in_progress"
-                and evaluate_requirements([_strict_requirement(root) for root in candidate_roots], explicit).is_met):
+                and fact.recorded != "in_progress" and candidate_stock.state == 'satisfied'):
             actions.append(fact.name)
-        elif not evaluate_requirements([_strict_requirement(root) for root in candidate_roots], explicit).is_met:
-            for root in candidate_roots:
-                for leaf in iter_leaves(root):
-                    if not leaf.gating:
-                        unknown.append(f"{leaf.name}: resources or inventory not tracked")
+        elif candidate in mandatory_seen and candidate != winner and candidate_stock.state == 'unknown':
+            unknown.extend(candidate_stock.descriptions)
+        elif candidate in mandatory_seen and candidate != winner and candidate_stock.state in ('shortage', 'missing_content'):
+            missing.extend(candidate_stock.descriptions)
     if winner in recorded:
         return "satisfied", [], []
     if missing:
-        status = "missing_content" if any(": requires " in reason and not reason.endswith(" (alternative)") for reason in missing) else "blocked"
+        has_missing_source = any(': requires ' in reason and ', available ' not in reason and ', owned ' not in reason and not reason.endswith(' (alternative)') for reason in missing)
+        status = "missing_content" if stock.state == 'missing_content' or has_missing_source else "blocked"
         return status, list(dict.fromkeys(missing + unknown)), list(dict.fromkeys(actions))
     if unknown or facts[winner].type_slug not in ("research_project", "autopsy_project", "technology", "facility"):
         return "unknown", list(dict.fromkeys(unknown or ["Ownership or engineering is not tracked"])), actions

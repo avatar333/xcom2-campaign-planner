@@ -357,6 +357,10 @@ One tracked stat of one soldier. `default_value` is the catalog class default ca
 
 Constraints: `UNIQUE(soldier_id, stat_key)`. Indexes: `campaign_id`, `soldier_id`.
 
+### 3.7.4 Inventory ledger (`ADR-0026`)
+
+`inventory_transactions` stores campaign/object references, signed integer-millionth quantity, unit, source, event key, reversal link and timestamp. Event keys are unique per campaign and reversal links are unique. `inventory_allocations` stores campaign/soldier/object, positive quantity and release time. `inventory_engineering_reviews` stores one globally unique event key and its pending/applied/skipped/clarification decision. Engineering outcomes and expenditures gain request keys; expenditures retain exact decimal text for new records.
+
 ### 3.7.3 Engineering work orders (`ADR-0025`)
 
 `engineering_work_orders` contains campaign and target catalog foreign keys, an optional Avenger cell and original facility reference, work type, requested/completed quantities, user progress, priority/order, dates, notes and timestamps. Campaign/cell deletion cascades; catalog references restrict deletion. Positive and bounded quantities and valid progress are checked. `engineering_outcomes` records player-confirmed catalog outputs and quantities; `engineering_expenditures` records player-confirmed materials and amounts. Both cascade with their order. These tables are not an inventory or balance ledger.
@@ -546,6 +550,7 @@ Resolved (Phase 2, see `IMPLEMENTATION_PLAN.md`): seeding is done by an idempote
 | `b19f063dd220` | Global build templates and campaign selections; copies each legacy build, slot and soldier assignment without merging. Downgrade requires restoring a backup (`ADR-0023`). |
 | `c82a1008f237` | Extends existing plans and objectives with declared intent and typed references. Preserves legacy self-dependencies and completion state; downgrade requires a backup (`ADR-0024`). |
 | `d39a091a1200` | Adds campaign Engineering work orders, reported outcomes and expenditures. Downgrade deliberately requires backup restoration (`ADR-0025`). |
+| `e10a9c026b11` | Adds the inventory ledger, allocations and pending Engineering review states. Historical events are not posted; downgrade requires backup restoration (`ADR-0026`). |
 
 ## 11. Curated game-data population (Phase 4, see `docs/DATA_INGESTION.md`)
 

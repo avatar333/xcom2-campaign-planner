@@ -93,6 +93,10 @@ Goal: ruleset-aware Engineering work planning and completion, followed by an Eng
 
 **Definition of done**: all 5 success criteria in `PRODUCT_SPEC.md` §7 pass as automated tests; NFR checklist signed off.
 
+## Phase 10A — Inventory backend
+
+Campaign ledger, explicit starting balances, actual soldier allocations, Engineering event reconciliation and inventory-aware requirements are implemented in the backend (`ADR-0026`, `INVENTORY_SPEC.md`). Inventory UI and reservation workflows belong to later phases.
+
 ## 10. Phase ordering rationale
 
 Foundation (schema+campaigns+shell) before the catalog architecture keeps the highest-risk structural guarantee — campaign isolation — proven early and in front of a real UI, before any game-content complexity (content sources, relationships, precedence) is layered on top. The catalog/content-source architecture (Phase 3) comes before the curated importer (Phase 4) because the manual-authoring path (content sources, object CRUD, relationships, images, import/export) is what proves the schema and UI are genuinely data-driven — if a user can build an equivalent of curated content by hand through the UI alone, a future importer is just another producer of the same rows, not a new code path. The Avenger Facility Planner (Phase 5) comes right after the curated data exists, because it is the first screen that exercises real catalog facilities, ruleset overrides, prerequisites and per-campaign isolation end to end and needs only a thin slice of state tracking. Research & dependency planning (Phase 6) before soldiers/builds (Phase 7) and general planning (Phase 8) because plans need object state to derive blocked/ready against. Each phase's "Definition of done" stays independently testable so a new session can verify prior phases are genuinely complete before continuing.

@@ -41,6 +41,7 @@ class EngineeringOutcome(Model, CreatedAtMixin):
     catalog_object_id: Mapped[int] = mapped_column(ForeignKey("catalog_objects.id", ondelete="RESTRICT"), nullable=False, index=True)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     notes: Mapped[str | None] = mapped_column(String)
+    request_key: Mapped[str | None] = mapped_column(String, unique=True)
 
 
 class EngineeringExpenditure(Model, CreatedAtMixin):
@@ -52,3 +53,5 @@ class EngineeringExpenditure(Model, CreatedAtMixin):
     catalog_object_id: Mapped[int] = mapped_column(ForeignKey("catalog_objects.id", ondelete="RESTRICT"), nullable=False, index=True)
     amount: Mapped[float] = mapped_column(Float, nullable=False)
     unit: Mapped[str | None] = mapped_column(String)
+    amount_decimal: Mapped[str | None] = mapped_column(String)
+    request_key: Mapped[str | None] = mapped_column(String, unique=True)

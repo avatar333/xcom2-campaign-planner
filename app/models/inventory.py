@@ -10,6 +10,7 @@ class InventoryTransaction(Model, CreatedAtMixin):
     __tablename__ = "inventory_transactions"
     __table_args__ = (
         UniqueConstraint("campaign_id", "event_key", name="uq_inventory_transaction_event"),
+        UniqueConstraint("reverses_id", name="uq_inventory_reversal"),
         CheckConstraint("quantity_micros <> 0 OR transaction_type = 'initial'", name="ck_inventory_nonzero"),
     )
 

@@ -76,6 +76,9 @@ REQUIREMENT_RELATIONSHIP_SLUGS = (
     "requires_research",
     "requires_facility",
     "requires_resource",
+    "requires_item",
+    "requires_inventory",
+    "requires_owned",
     "produced_by",
 )
 NON_GATING_RELATIONSHIP_SLUGS = ("requires_resource",)

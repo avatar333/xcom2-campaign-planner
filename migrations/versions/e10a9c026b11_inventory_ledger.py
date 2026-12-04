@@ -13,6 +13,13 @@ depends_on = None
 
 
 def upgrade():
+    with op.batch_alter_table("engineering_outcomes") as batch:
+        batch.add_column(sa.Column("request_key", sa.String(), nullable=True))
+        batch.create_unique_constraint("uq_engineering_outcome_request_key", ["request_key"])
+    with op.batch_alter_table("engineering_expenditures") as batch:
+        batch.add_column(sa.Column("request_key", sa.String(), nullable=True))
+        batch.add_column(sa.Column("amount_decimal", sa.String(), nullable=True))
+        batch.create_unique_constraint("uq_engineering_expenditure_request_key", ["request_key"])
     op.create_table(
         "inventory_transactions",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -28,6 +35,7 @@ def upgrade():
         sa.Column("notes", sa.String()),
         sa.Column("created_at", sa.String(), nullable=False),
         sa.UniqueConstraint("campaign_id", "event_key", name="uq_inventory_transaction_event"),
+        sa.UniqueConstraint("reverses_id", name="uq_inventory_reversal"),
         sa.CheckConstraint("quantity_micros <> 0 OR transaction_type = 'initial'", name="ck_inventory_nonzero"),
     )
     for column in ("campaign_id", "catalog_object_id"):

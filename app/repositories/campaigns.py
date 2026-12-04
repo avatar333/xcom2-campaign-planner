@@ -40,8 +40,18 @@ def update_campaign(campaign: Campaign, **fields) -> Campaign:
 
 
 def delete_campaign(campaign: Campaign) -> None:
-    from app.models import CampaignPlanItem
+    from app.models import (
+        CampaignPlanItem,
+        InventoryAllocation,
+        InventoryEngineeringReview,
+        InventoryTransaction,
+    )
 
+    InventoryAllocation.query.filter_by(campaign_id=campaign.id).delete(synchronize_session=False)
+    InventoryEngineeringReview.query.filter_by(campaign_id=campaign.id).delete(synchronize_session=False)
+    transaction_ids = [row.id for row in InventoryTransaction.query.filter_by(campaign_id=campaign.id).order_by(InventoryTransaction.id.desc()).all()]
+    for transaction_id in transaction_ids:
+        InventoryTransaction.query.filter_by(campaign_id=campaign.id, id=transaction_id).delete(synchronize_session=False)
     CampaignPlanItem.query.filter_by(campaign_id=campaign.id).delete(synchronize_session=False)
     db.session.flush()
     db.session.delete(campaign)
