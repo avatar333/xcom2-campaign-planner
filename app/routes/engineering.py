@@ -14,7 +14,7 @@ from app.models import (
     ContentSource,
 )
 from app.repositories import campaigns as campaigns_repo
-from app.services import engineering
+from app.services import engineering, inventory
 from app.services.campaign_context import set_active_campaign
 from app.services.dependency_index import DependencyIndex
 from app.services.effective_catalog import _object_to_dict
@@ -101,8 +101,9 @@ def index(campaign_id):
         plans = list(plans_by_id.values())
         from uuid import uuid4
 
+        material_balances = {material.object_id: inventory.balance(campaign, material.object_id) for material in view.materials}
         cards.append({"order": order, "obj": obj, "source": source, "kind": kind,
-                      "view": view, "cell": cell, "plans": plans, "request_key": uuid4().hex})
+                      "view": view, "cell": cell, "plans": plans, "material_balances": material_balances, "request_key": uuid4().hex})
     counts = Counter(card["view"].progress for card in cards)
     counts["total"] = len(cards)
     counts["blocked"] = sum(card["view"].readiness == "blocked" for card in cards)

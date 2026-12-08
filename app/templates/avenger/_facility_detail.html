@@ -26,6 +26,7 @@
     {% endif %}
 
     <p><a class="btn btn--sm" href="{{ url_for('research.unlock_path', campaign_id=campaign.id, object_id=f.object_id) }}" data-testid="facility-show-unlock-path">Show Unlock Path</a> <a class="btn btn--sm" href="{{ url_for('planning.index', target_type='catalog', object_id=f.object_id) }}">Add to Plan</a> <a class="btn btn--sm" href="{{ url_for('engineering.index', campaign_id=campaign.id, tab='facilities', work_type='facility_construction', object_id=f.object_id, cell_id=selected_cell.id if selected_cell else none) }}">Engineering work</a></p>
+    <h5>Inventory and resources</h5><p>Recorded requirements: {{ resource_view.state|replace('_',' ')|title }}{% if resource_view.descriptions %}: {{ resource_view.descriptions|join('; ') }}{% endif %}</p><p class="text-small">This status covers recorded requirements only. Unrecorded costs and resource availability are not assumed sufficient.</p><a href="{{ url_for('inventory.index', campaign_id=campaign.id, tab='resources') }}">View resources</a>
     <h5>Prerequisites</h5>
     {% if detail.prerequisite_leaves %}
       <ul>{% for p in detail.prerequisite_leaves %}<li>{{ p.name }}</li>{% endfor %}</ul>

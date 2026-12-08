@@ -56,6 +56,7 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     from app.routes.content_sources import content_sources_bp
     from app.routes.dashboard import dashboard_bp
     from app.routes.engineering import engineering_bp
+    from app.routes.inventory import inventory_bp
     from app.routes.planning import planning_bp
     from app.routes.research import research_bp
     from app.routes.soldiers import builds_bp, soldiers_bp
@@ -67,6 +68,7 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     app.register_blueprint(planning_bp)
     app.register_blueprint(avenger_bp)
     app.register_blueprint(engineering_bp)
+    app.register_blueprint(inventory_bp)
     app.register_blueprint(research_bp)
     app.register_blueprint(soldiers_bp)
     app.register_blueprint(builds_bp)
@@ -75,6 +77,10 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     from app.models.catalog import content_source_kind_label
 
     app.add_template_filter(content_source_kind_label, "source_kind")
+
+    from decimal import Decimal
+
+    app.add_template_filter(lambda value: Decimal(value) / 1_000_000, "inventory_quantity")
 
     @app.context_processor
     def inject_nav_context():

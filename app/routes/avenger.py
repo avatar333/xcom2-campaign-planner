@@ -225,8 +225,13 @@ def facility_detail(campaign_id: int, object_id: int):
         upgrade_orders = [(order, obj.name if obj else 'Unknown upgrade')
                           for order in engineering.facility_upgrade_orders(campaign, cell.id)
                           for obj in [db.session.get(CatalogObject, order.target_object_id)]]
+    from app.services import inventory
+
+    dependency_index = DependencyIndex(campaign, include_missing_requirements=True)
+    requirements = dependency_index.roots_for(detail.option.object_id)
+    resource_view = inventory.evaluate_requirements_for_inventory(campaign, requirements, satisfied_ids=dependency_index.satisfied_ids())
     return render_template("avenger/_facility_detail.html", campaign=campaign, detail=detail,
-                           selected_cell=cell, upgrade_orders=upgrade_orders)
+                           selected_cell=cell, upgrade_orders=upgrade_orders, resource_view=resource_view)
 
 
 @avenger_bp.route("/prerequisites/<int:object_id>", methods=["POST"])

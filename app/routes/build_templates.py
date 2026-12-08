@@ -26,8 +26,12 @@ def _cards(campaign):
         objects = [db.session.get(CatalogObject, object_id) for object_id in
                    [build.base_object_id, *(slot.attached_object_id for slot in build.slots)]]
         refs = [global_context.ref(obj.id) if obj else None for obj in objects]
+        from app.services import inventory
+
+        stock = [(obj, inventory.balance(campaign, obj.id), sum(1 for other in objects if other and other.id == obj.id))
+                 for number, obj in enumerate(objects) if obj and all(not other or other.id != obj.id for other in objects[:number])] if campaign else []
         cards.append({"build": build, "availability": availability, "objects": objects, "refs": refs, "campaigns": campaigns,
-                          "selected": bool(campaign and any(row.campaign_id == campaign.id for row in selections))})
+                          "stock": stock, "selected": bool(campaign and any(row.campaign_id == campaign.id for row in selections))})
     return cards
 
 

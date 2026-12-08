@@ -98,9 +98,16 @@ def soldier_detail(campaign_id: int, soldier_id: int):
     soldier = soldiers_service.get_soldier(campaign, soldier_id)
     if soldier is None:
         abort(404)
+    from app.extensions import db
+    from app.models import CatalogObject
+    from app.services import inventory
+
     view = soldiers_service.soldier_view(campaign, soldier)
+    allocations = [(row, db.session.get(CatalogObject, row.catalog_object_id))
+                   for row in inventory.list_allocations(campaign, soldier_id=soldier.id)]
     return render_template(
         "soldiers/detail.html",
+        actual_allocations=allocations,
         campaign=campaign,
         soldier=soldier,
         view=view,

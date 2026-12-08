@@ -247,11 +247,11 @@ def delete_order(campaign, order):
     db.session.commit()
 
 
-def _resource_requirements(index, winner, quantity, attrs):
+def _resource_requirements(index, winner, quantity, attrs, *, roots=None):
     from app.domain.requirements import RequirementGroup
 
     result = []
-    pending = [(root, False) for root in index.roots_for(winner)]
+    pending = [(root, False) for root in (roots if roots is not None else index.roots_for(winner))]
     while pending:
         node, alternative = pending.pop()
         if isinstance(node, RequirementGroup):
@@ -286,9 +286,14 @@ def evaluate_order(campaign, order):
     if winner is None:
         obj = db.session.get(CatalogObject, order.target_object_id)
         from app.models import ContentSource
+        from app.services.effective_catalog import _object_to_dict
+
         source = db.session.get(ContentSource, obj.source_id) if obj else None
         name = obj.name if obj else 'target'
-        return EngineeringEvaluation("missing_content", (), (f"Missing content for {name}: {source.name if source else 'unknown source'}",), (), (), {}, (), order.progress)
+        attrs = _object_to_dict(obj).get('attributes', {}) if obj else {}
+        roots = index.missing_object_roots(obj.id) if obj else []
+        materials = _resource_requirements(index, order.target_object_id, order.quantity_requested, attrs, roots=roots)
+        return EngineeringEvaluation("missing_content", tuple(roots), (f"Missing content for {name}: {source.name if source else 'unknown source'}",), ("Resource availability is unverified",), materials, _semantics(attrs), (), order.progress)
     attrs = index.effective[winner].get("attributes") or {}
     roots = index.roots_for(winner)
     facts = index.facts()

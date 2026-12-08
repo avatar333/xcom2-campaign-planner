@@ -51,7 +51,8 @@
   </section>
 
   <section class="sd-panel" data-testid="equipment-panel">
-    <h2 class="sd-panel__title">Equipment</h2>
+    <h2 class="sd-panel__title">Planned builds</h2>
+    <p class="text-small">A planned build does not allocate or consume equipment.</p>
     {% for a in view.assignments %}
     <div class="sd-equip-slot">
       <div class="sd-equip-slot__label">{{ a.type_label }}{% if a.assignment_slot != 'primary' %} ({{ a.assignment_slot | title }}){% endif %}</div>
@@ -77,6 +78,8 @@
     <a class="btn btn--sm" href="{{ url_for('builds.index', campaign_id=campaign.id) }}">Current Campaign Builds</a>
     <a class="btn btn--sm" href="{{ url_for('build_templates.index') }}">Browse Build Template Library</a>
     <a class="btn btn--sm" href="{{ url_for('planning.index', target_type='soldier', soldier_id=soldier.id) }}">Plan a build for this soldier</a>
+    <h3>Actual equipment</h3><ul>{% for allocation, obj in actual_allocations %}<li>{{ obj.name if obj else 'Unknown item' }} · {{ allocation.quantity_micros | inventory_quantity }} <form method="post" action="{{ url_for('inventory.release', campaign_id=campaign.id, allocation_id=allocation.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn--sm">Return</button></form></li>{% else %}<li>No actual equipment allocated.</li>{% endfor %}</ul>
+    <a class="btn btn--sm" href="{{ url_for('inventory.index', campaign_id=campaign.id, tab='equipment') }}">Manage actual equipment</a>
   </section>
 
   {% if soldier.notes %}
