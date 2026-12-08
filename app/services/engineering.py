@@ -421,7 +421,14 @@ def record_outcome(campaign, order, *, object_id, quantity, notes=None, request_
         outcome = EngineeringOutcome(work_order_id=order.id, catalog_object_id=object_id, quantity=quantity, notes=(notes or "").strip() or None, request_key=request_key)
         db.session.add(outcome)
         db.session.flush()
-        inventory._review_locked(campaign, f"outcome:{outcome.id}", "apply", commit=False)
+        obj = db.session.get(CatalogObject, object_id)
+        from app.domain.attributes import parse_attributes_json
+
+        attrs = parse_attributes_json(obj.attributes or "{}")
+        if inventory.balance(campaign, object_id).ownership_model == "squad_wide" or attrs.get("production_scope") == "squad_wide":
+            inventory._review_locked(campaign, f"outcome:{outcome.id}", "clarification", notes="Squad-wide entitlement is not individual stock.", commit=False)
+        else:
+            inventory._review_locked(campaign, f"outcome:{outcome.id}", "apply", commit=False)
         db.session.commit()
         return outcome
     except Exception:

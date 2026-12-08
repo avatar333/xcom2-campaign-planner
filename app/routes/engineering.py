@@ -264,10 +264,16 @@ def outcome(campaign_id, order_id):
     from app.services.inventory import InventoryError
 
     try:
-        engineering.record_outcome(campaign, order, object_id=request.form.get("object_id", type=int),
-                                   quantity=request.form.get("quantity", type=int), notes=request.form.get("notes"),
-                                   request_key=request.form.get("request_key") or None)
-        flash("Actual outcome recorded in the inventory ledger; an untracked total remains unknown.", "success")
+        outcome = engineering.record_outcome(campaign, order, object_id=request.form.get("object_id", type=int),
+                                             quantity=request.form.get("quantity", type=int), notes=request.form.get("notes"),
+                                             request_key=request.form.get("request_key") or None)
+        from app.models import InventoryEngineeringReview
+
+        review = InventoryEngineeringReview.query.filter_by(event_key=f"outcome:{outcome.id}").first()
+        if review and review.status == "clarification":
+            flash("Outcome recorded for clarification; no inventory was credited.", "warning")
+        else:
+            flash("Actual outcome recorded in the inventory ledger; an untracked total remains unknown.", "success")
     except (engineering.EngineeringError, InventoryError) as error:
         flash(str(error), "danger")
     return _redirect(campaign, order=order.id)

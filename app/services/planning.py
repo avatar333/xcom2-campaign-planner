@@ -270,8 +270,16 @@ def _evaluate_target(campaign, item, *, index=None):
             return Evaluation(item, label or (soldier.name if soldier else "Soldier objective"), "unknown")
     evaluations = [_object_evaluation(index, object_id) for object_id in ids]
     if item.target_type == "soldier" and assigned and availability.available:
+        from collections import Counter
+
+        from app.services import inventory
+
+        required = Counter(index.winner_of(object_id) or object_id for object_id in ids)
+        actual = Counter()
+        for allocation in inventory.list_allocations(campaign, soldier_id=soldier.id):
+            actual[index.winner_of(allocation.catalog_object_id) or allocation.catalog_object_id] += allocation.quantity_micros
         factual_blockers = [reason for result in evaluations if result[0] in ("blocked", "missing_content") for reason in result[1]]
-        if not factual_blockers:
+        if not factual_blockers and all(actual[object_id] >= count * inventory.SCALE for object_id, count in required.items()):
             return Evaluation(item, label, "satisfied", object_ids=tuple(ids))
     order = ("missing_content", "blocked", "unknown", "ready", "satisfied")
     status = next((state for state in order if any(result[0] == state for result in evaluations)), "unknown")

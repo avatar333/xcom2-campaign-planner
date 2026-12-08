@@ -28,8 +28,17 @@ def _cards(campaign):
         refs = [global_context.ref(obj.id) if obj else None for obj in objects]
         from app.services import inventory
 
-        stock = [(obj, inventory.balance(campaign, obj.id), sum(1 for other in objects if other and other.id == obj.id))
-                 for number, obj in enumerate(objects) if obj and all(not other or other.id != obj.id for other in objects[:number])] if campaign else []
+        resolved_ids = [context.winner_of(obj.id) or obj.id if obj else None for obj in objects] if campaign else []
+        stock = []
+        for number, obj in enumerate(objects if campaign else ()):
+            if obj is None or resolved_ids[number] in resolved_ids[:number]:
+                continue
+            stock_id = resolved_ids[number]
+            balance = inventory.balance(campaign, stock_id)
+            if not balance.known and stock_id != obj.id:
+                balance = inventory.balance(campaign, obj.id)
+                stock_id = obj.id
+            stock.append((obj, balance, resolved_ids.count(resolved_ids[number]), stock_id))
         cards.append({"build": build, "availability": availability, "objects": objects, "refs": refs, "campaigns": campaigns,
                           "stock": stock, "selected": bool(campaign and any(row.campaign_id == campaign.id for row in selections))})
     return cards

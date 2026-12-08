@@ -34,6 +34,92 @@ def test_delete_campaign_with_inventory_history(real):
     campaign_lifecycle.delete_campaign(campaign)
 
 
+def test_reconciliation_replay_after_work_order_delete_does_not_credit_again(real):
+    from app.services import engineering
+
+    campaign = new_campaign('Replay identity', 'wotc-standard')
+    weapon = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()
+    material = CatalogObject.query.filter_by(template_key='CorpseSectoid').first()
+    inventory.initialize(campaign, material.id, 4)
+    first = engineering.create_order(campaign, work_type='manufacturing', target_object_id=weapon.id)
+    old = engineering.record_expenditure(campaign, first, object_id=material.id, amount=1)
+    old_key = f'expenditure:{old.id}'
+    engineering.set_progress(campaign, first, 'cancelled')
+    with pytest.raises(engineering.EngineeringError):
+        engineering.delete_order(campaign, first)
+    second = engineering.create_order(campaign, work_type='manufacturing', target_object_id=weapon.id)
+    new = engineering.record_expenditure(campaign, second, object_id=material.id, amount=1)
+    assert f'expenditure:{new.id}' != old_key
+    assert inventory.balance(campaign, material.id).total == 2
+
+
+def test_manufacturing_event_retry_and_correction_with_unknown_stock(real):
+    from app.models import InventoryEngineeringReview, InventoryTransaction
+    from app.services import engineering
+
+    campaign = new_campaign('Manufacturing receipt', 'wotc-standard')
+    item = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()
+    order = engineering.create_order(campaign, work_type='manufacturing', target_object_id=item.id, quantity=2)
+    engineering.set_progress(campaign, order, 'completed')
+    outcome = engineering.record_outcome(campaign, order, object_id=item.id, quantity=2, request_key='manufacturing-outcome')
+    key = f'outcome:{outcome.id}'
+    review = InventoryEngineeringReview.query.filter_by(event_key=key).one()
+    assert not inventory.balance(campaign, item.id).known
+    inventory.review_event(campaign, key, 'apply')
+    assert InventoryTransaction.query.filter_by(event_key=key).count() == 1
+    correction = inventory.reverse(campaign, review.transaction_id, notes='Incorrect outcome')
+    assert correction.reverses_id == review.transaction_id
+    assert not inventory.balance(campaign, item.id).known
+    inventory.initialize(campaign, item.id, 0)
+    assert inventory.balance(campaign, item.id).total == 0
+    inventory.review_event(campaign, key, 'apply')
+    assert inventory.balance(campaign, item.id).total == 0
+
+
+def test_squadwide_engineering_receipt_is_not_individual_stock(real):
+    import json
+
+    from app.extensions import db
+    from app.models import InventoryEngineeringReview
+    from app.services import engineering
+
+    campaign = new_campaign('Squad-wide', 'wotc-standard')
+    item = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()
+    attrs = json.loads(item.attributes)
+    attrs['ownership_model'] = 'squad_wide'
+    item.attributes = json.dumps(attrs)
+    db.session.commit()
+    order = engineering.create_order(campaign, work_type='manufacturing', target_object_id=item.id)
+    engineering.set_progress(campaign, order, 'completed')
+    outcome = engineering.record_outcome(campaign, order, object_id=item.id, quantity=1)
+    review = InventoryEngineeringReview.query.filter_by(event_key=f'outcome:{outcome.id}').one()
+    assert review.status == 'clarification' and review.transaction_id is None
+    assert not inventory.balance(campaign, item.id).known
+
+
+def test_supply_expenditure_is_idempotent_and_correctable(real):
+    from app.models import InventoryEngineeringReview, InventoryTransaction
+    from app.services import engineering
+
+    campaign = new_campaign('Supplies', 'wotc-standard')
+    supplies = CatalogObject.query.filter_by(template_key='Supplies').first()
+    assert supplies is not None
+    item = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()
+    inventory.initialize(campaign, supplies.id, 10)
+    order = engineering.create_order(campaign, work_type='manufacturing', target_object_id=item.id)
+    assert inventory.balance(campaign, supplies.id).total == 10
+    expense = engineering.record_expenditure(campaign, order, object_id=supplies.id, amount=3, request_key='supplies-event')
+    assert engineering.record_expenditure(campaign, order, object_id=supplies.id, amount=3, request_key='supplies-event').id == expense.id
+    key = f'expenditure:{expense.id}'
+    review = InventoryEngineeringReview.query.filter_by(event_key=key).one()
+    inventory.review_event(campaign, key, 'apply')
+    assert inventory.balance(campaign, supplies.id).total == 7
+    assert InventoryTransaction.query.filter_by(event_key=key).count() == 1
+    reversal = inventory.reverse(campaign, review.transaction_id, notes='Correction')
+    assert reversal.reverses_id == review.transaction_id
+    assert inventory.balance(campaign, supplies.id).total == 10
+
+
 def test_unknown_zero_and_ledger(real):
     campaign = new_campaign('Stock', 'wotc-standard')
     obj = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()

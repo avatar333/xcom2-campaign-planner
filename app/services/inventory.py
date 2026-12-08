@@ -202,11 +202,14 @@ def initialize(campaign, object_id, quantity, *, unit="item", notes=None):
 def _post(campaign, object_id, amount, *, kind, unit, source_type="manual", source_reference=None, event_key=None, notes=None, reverses_id=None):
     current = balance(campaign, object_id)
     if not current.known:
-        if kind != "engineering_receipt" or amount <= 0:
+        prior = InventoryTransaction.query.filter_by(campaign_id=campaign.id, catalog_object_id=object_id).all()
+        if not ((kind == "engineering_receipt" and amount > 0) or (kind == "correction" and reverses_id is not None)):
             raise InventoryError("Initialize the inventory balance first; it is currently unknown.")
-        prior_units = {row.unit for row in InventoryTransaction.query.filter_by(campaign_id=campaign.id, catalog_object_id=object_id).all()}
+        prior_units = {row.unit for row in prior}
         if prior_units and prior_units != {unit}:
             raise InventoryError("Inventory units do not match.")
+        if sum(row.quantity_micros for row in prior) + amount < 0:
+            raise InventoryError("Correction exceeds the uninitialized receipt amount.")
     elif current.unit != unit:
         raise InventoryError("Inventory units do not match.")
     if amount == 0:
@@ -361,6 +364,13 @@ def _review_locked(campaign, event_key, decision, *, unit=None, notes=None, comm
         review = InventoryEngineeringReview(campaign_id=campaign.id, event_key=event_key, status="pending")
         db.session.add(review)
     if decision == "apply":
+        if event.kind == "receipt":
+            from app.domain.attributes import parse_attributes_json
+
+            obj = _object(event.object_id)
+            attrs = parse_attributes_json(obj.attributes or "{}")
+            if attrs.get("ownership_model") == "squad_wide" or attrs.get("production_scope") == "squad_wide":
+                raise InventoryError("Squad-wide technology is not individual inventory stock.")
         if event.error or event.quantity <= 0:
             raise InventoryError("Engineering event quantity requires clarification.")
         if unit is None:

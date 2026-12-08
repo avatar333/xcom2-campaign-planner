@@ -57,8 +57,12 @@ def test_soldier_allocation_and_release(client, real):
     response = client.post(path + 'allocate', data={'soldier_id': soldier.id, 'object_id': obj.id, 'quantity': 1})
     assert response.status_code == 302
     assert inventory.balance(campaign, obj.id).available == 0
+    assert inventory.balance(campaign, obj.id).total == 1
     assert b'Shotgun' in client.get(f'/campaigns/{campaign.id}/soldiers/{soldier.id}').data
     allocation = inventory.list_allocations(campaign)[0]
+    other = new_campaign('Other allocation', 'wotc-standard')
+    blocked = client.post(f'/campaigns/{other.id}/inventory/allocations/{allocation.id}/release', follow_redirects=True)
+    assert b'unavailable' in blocked.data and inventory.balance(campaign, obj.id).available == 0
     assert client.post(path + f'allocations/{allocation.id}/release').status_code == 302
     assert inventory.balance(campaign, obj.id).available == 1
 
@@ -128,6 +132,38 @@ def test_disabled_source_keeps_tracked_inventory_visible(client, real):
     page = client.get(f'/campaigns/{campaign.id}/inventory/?tab=equipment')
     assert page.status_code == 200 and b'Modded Stock' in page.data and b'Missing content' in page.data
     assert inventory.balance(campaign, obj.id).total == 1
+    campaign_sources.set_source_enabled(campaign, source, True)
+    page = client.get(f'/campaigns/{campaign.id}/inventory/?tab=equipment')
+    assert b'Modded Stock' in page.data and not inventory.balance(campaign, obj.id).missing_content
+    assert inventory.balance(campaign, obj.id).total == 1
+
+
+def test_historical_event_unit_mismatch_is_rejected(client, real):
+    import json
+
+    from app.extensions import db
+    from app.models import EngineeringOutcome, InventoryEngineeringReview
+    from app.services import engineering
+
+    campaign = new_campaign('Unit review', 'wotc-standard')
+    project = CatalogObject.query.filter_by(template_key='BattleScanner').first()
+    output = CatalogObject.query.filter_by(template_key='BattleScannerItem').first()
+    output.attributes = json.dumps({'inventory_unit': 'kg'})
+    db.session.commit()
+    inventory.initialize(campaign, output.id, '0', unit='kg')
+    order = engineering.create_order(campaign, work_type='proving_ground', target_object_id=project.id)
+    engineering.set_progress(campaign, order, 'completed')
+    outcome = EngineeringOutcome(work_order_id=order.id, catalog_object_id=output.id, quantity=1)
+    db.session.add(outcome)
+    db.session.flush()
+    key = f'outcome:{outcome.id}'
+    db.session.add(InventoryEngineeringReview(campaign_id=campaign.id, event_key=key, status='pending'))
+    db.session.commit()
+    url = f'/campaigns/{campaign.id}/inventory/events/{key}/review'
+    response = client.post(url, data={'decision': 'apply', 'unit': 'item'}, follow_redirects=True)
+    assert b'units do not match' in response.data and inventory.balance(campaign, output.id).total == 0
+    response = client.post(url, data={'decision': 'apply', 'unit': 'kg'}, follow_redirects=True)
+    assert b'decision recorded' in response.data and inventory.balance(campaign, output.id).total == 1
 
 
 def test_build_template_displays_stock_without_reserving(client, real):
@@ -142,6 +178,11 @@ def test_build_template_displays_stock_without_reserving(client, real):
     page = client.get('/build-templates/').get_data(as_text=True)
     assert build.name in page and 'Shortfall 1' in page and 'do not reserve' in page
     assert inventory.balance(campaign, weapon.id).total == 0
+    before = (build.name, build.base_object_id, [(slot.slot_type, slot.attached_object_id) for slot in build.slots])
+    inventory.adjust(campaign, weapon.id, 1, kind='acquisition')
+    updated = client.get('/build-templates/').get_data(as_text=True)
+    assert '1 owned' in updated and 'Shortfall 1' not in updated
+    assert before == (build.name, build.base_object_id, [(slot.slot_type, slot.attached_object_id) for slot in build.slots])
 
 
 def test_equipment_filter_excludes_untracked_research_and_keeps_tracked(client, real):
@@ -168,6 +209,55 @@ def test_reconciliation_rejects_cross_campaign_event(client, real):
     response = client.post(f'/campaigns/{second.id}/inventory/events/outcome:{event.id}/review', data={'decision': 'apply'}, follow_redirects=True)
     assert response.status_code == 200 and b'unavailable' in response.data
     assert not inventory.balance(second, output.id).known
+
+
+def test_planned_build_assignment_is_not_actual_equipment(real):
+    import json
+
+    from app.extensions import db
+    from app.services import builds, planning, soldiers
+
+    campaign = new_campaign('Plan versus actual', 'wotc-standard')
+    weapon = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()
+    attrs = json.loads(weapon.attributes)
+    attrs['ownership_model'] = 'individual'
+    weapon.attributes = json.dumps(attrs)
+    db.session.commit()
+    build = builds.create_build(campaign, 'weapon', base_object_id=weapon.id, name='Plan')
+    soldier = soldiers.create_soldier(campaign, name='Jane')
+    soldiers.assign_build(campaign, soldier, build)
+    plan = planning.save_plan(campaign, name='Actual gear')
+    item = planning.add_item(campaign, plan, target_type='soldier', soldier_id=soldier.id, build_id=build.id)
+    assert planning.evaluate_item(campaign, item).readiness != 'satisfied'
+    inventory.initialize(campaign, weapon.id, 1)
+    inventory.allocate(campaign, soldier.id, weapon.id)
+    assert planning.evaluate_item(campaign, item).readiness == 'satisfied'
+
+
+def test_stock_changes_refresh_plan_readiness(client, real):
+    from app.extensions import db
+    from app.models import CatalogRelationship, CatalogRelationshipType
+    from app.services import planning
+    from app.services.effective_catalog import bump_version_for_sources
+
+    campaign = new_campaign('Stock driven plan', 'wotc-standard')
+    material = CatalogObject.query.filter_by(template_key='CorpseSectoid').first()
+    source_object = CatalogObject.query.filter_by(template_key='AlienBiotech').first()
+    target = CatalogObject(source_id=source_object.source_id, type_id=source_object.type_id, template_key='UIStockPlan', slug='ui-stock-plan', name='Stock-driven project')
+    db.session.add(target)
+    db.session.flush()
+    relation = CatalogRelationshipType.query.filter_by(slug='requires_resource').one()
+    db.session.add(CatalogRelationship(source_pack_id=target.source_id, source_object_id=material.id, target_object_id=target.id, relationship_type_id=relation.id, amount=2, sort_order=0))
+    db.session.commit()
+    bump_version_for_sources([target.source_id])
+    plan = planning.save_plan(campaign, name='Supply plan')
+    item = planning.add_item(campaign, plan, target_type='catalog', object_id=target.id)
+    assert planning.evaluate_item(campaign, item).readiness == 'unknown'
+    path = f'/campaigns/{campaign.id}/inventory/'
+    client.post(path + f'stock/{material.id}', data={'action':'initial','quantity':'2','unit':'item'})
+    assert planning.evaluate_item(campaign, item).readiness == 'ready'
+    client.post(path + f'stock/{material.id}', data={'action':'consumption','quantity':'1','unit':'item'})
+    assert planning.evaluate_item(campaign, item).readiness == 'blocked'
 
 
 def test_inventory_isolation_and_csrf(app, client, real):

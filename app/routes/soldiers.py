@@ -292,7 +292,27 @@ def build_detail(campaign_id: int, build_id: int):
     build = builds_service.get_build(campaign, build_id)
     if build is None:
         abort(404)
-    return render_template("builds/detail.html", campaign=campaign, build=build, view=builds_service.build_view(campaign, build))
+    from app.extensions import db
+    from app.models import CatalogObject
+    from app.services import inventory
+    from app.services.dependency_index import DependencyIndex
+
+    index = DependencyIndex(campaign)
+    refs = [build.base_object_id, *(slot.attached_object_id for slot in build.slots)]
+    stock = []
+    seen = set()
+    for object_id in refs:
+        resolved = index.winner_of(object_id) or object_id
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        balance = inventory.balance(campaign, resolved)
+        if not balance.known and resolved != object_id:
+            resolved = object_id
+            balance = inventory.balance(campaign, resolved)
+        obj = db.session.get(CatalogObject, resolved)
+        stock.append((resolved, obj.name if obj else f'Object #{resolved}', balance, sum(1 for ref in refs if (index.winner_of(ref) or ref) == (index.winner_of(object_id) or object_id))))
+    return render_template("builds/detail.html", campaign=campaign, build=build, stock=stock, view=builds_service.build_view(campaign, build))
 
 
 def _parse_build_form(form) -> tuple[dict, set]:

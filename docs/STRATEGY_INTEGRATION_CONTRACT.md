@@ -1,0 +1,13 @@
+# Strategy integration inputs (Phase 11 preparation)
+
+Strategy is not implemented by this document. Future advisory logic must consume campaign-scoped factual services and distinguish unknown, missing content, user intent, historical production and current possession. No service may silently change user plans, stock, catalog data or sources to support a recommendation.
+
+- Inventory and resources: `app.services.inventory.balance(campaign, object_id)` returns known/unknown total, allocated, available, unit and missing-content status; `transaction_history`, `list_allocations` and `pending_engineering_events` expose history, actual equipment and unresolved reconciliation. Balances are keyed by catalog object; callers must use effective-catalog resolution and must not assume that unknown is zero. Reservations do not exist.
+- Stock prerequisites: `inventory.evaluate_requirements_for_inventory` evaluates the existing AND/OR requirement tree using explicit non-inventory satisfied IDs and reports satisfied, shortage, unknown or missing content. Only explicitly modeled possession/resource relationships should be interpreted as stock requirements.
+- Engineering: `engineering.list_orders`, `evaluate_order`, `completed_project_ids` and `completion_records` expose campaign work, blockers, unknown cost/affordability and reported output history. Completed manufacturing is not proof of current ownership.
+- Planning: `planning.plan_views` and `evaluate_item` derive objective blockers and readiness on demand; priority and declared progress are user intent, not strategic advice.
+- Research and dependencies: `DependencyIndex` exposes effective catalog winners, requirement trees, recorded facts and satisfied IDs. Research services provide browse and graph views.
+- Avenger: `avenger.get_grid_view`, `get_cell_view` and `get_facility_detail` expose campaign construction and facility state. Recorded cost completeness and inventory availability must be evaluated independently.
+- Soldier equipment and builds: `soldiers.list_soldier_views` exposes roster and planned builds; `inventory.list_allocations` is the distinct actual-equipment record. `builds.list_builds`, `build_view` and `template_availability` expose selected shared templates and source compatibility; planning a template does not reserve or allocate stock.
+
+Re-evaluate inputs after research, source, catalog, inventory, Engineering or Avenger changes. Source-defined metadata may be incomplete; missing prices, durations and ownership semantics remain unknown rather than inferred from names. Advisory ranking and strategic recommendations belong to Phase 11.

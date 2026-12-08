@@ -41,6 +41,7 @@
 {% endif %}
 
 <div class="bl-detail">
+  {% if stock is defined %}<section class="rs-panel"><h2 class="rs-panel__title">Inventory availability</h2><ul>{% for object_id, name, balance, required in stock %}<li><a href="{{ url_for('inventory.index', campaign_id=campaign.id, tab='equipment', object_id=object_id) }}">{{ name }}</a>: {% if balance.known %}{{ balance.total }} owned · {{ balance.available }} available{% if balance.available < required %} · Shortfall {{ required - balance.available }}{% endif %}{% else %}Not tracked{% endif %}{% if balance.missing_content %} · Missing content{% endif %}</li>{% endfor %}</ul><p>Planned builds do not reserve or consume stock.</p></section>{% endif %}
   <section class="rs-panel">
     <h2 class="rs-panel__title">Components</h2>
     {% if view.components %}

@@ -359,7 +359,7 @@ Constraints: `UNIQUE(soldier_id, stat_key)`. Indexes: `campaign_id`, `soldier_id
 
 ### 3.7.4 Inventory ledger (`ADR-0026`)
 
-`inventory_transactions` stores campaign/object references, signed integer-millionth quantity, unit, source, event key, reversal link and timestamp. Event keys are unique per campaign and reversal links are unique. `inventory_allocations` stores campaign/soldier/object, positive quantity and release time. `inventory_engineering_reviews` stores one globally unique event key and its pending/applied/skipped/clarification decision. Engineering outcomes and expenditures gain request keys; expenditures retain exact decimal text for new records.
+`inventory_transactions` stores campaign/object references, signed integer-millionth quantity, unit, source, event key, reversal link and timestamp. Ledger history is append-only through application services, with an explicit campaign-deletion exception. Event keys are unique per campaign and reversal links are unique. `inventory_allocations` stores campaign/soldier/object, positive quantity and release time. `inventory_engineering_reviews` stores one globally unique event key and its pending/applied/skipped/clarification decision. Engineering outcomes and expenditures gain request keys; expenditures retain exact decimal text for new records.
 
 ### 3.7.3 Engineering work orders (`ADR-0025`)
 

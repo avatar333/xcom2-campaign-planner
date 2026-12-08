@@ -95,7 +95,7 @@ Goal: ruleset-aware Engineering work planning and completion, followed by an Eng
 
 ## Phase 10A — Inventory backend
 
-Campaign ledger, explicit starting balances, actual soldier allocations, Engineering event reconciliation and inventory-aware requirements are implemented in the backend (`ADR-0026`, `INVENTORY_SPEC.md`). Inventory UI and reservation workflows belong to later phases.
+Phase 10A/10B provide the campaign ledger, explicit starting balances, actual soldier allocations, Engineering event reconciliation, inventory-aware requirements and Inventory UI (`ADR-0026`, `INVENTORY_SPEC.md`). Phase 10C integration verification is in progress. Reservations are not implemented. Phase 11 factual input interfaces are documented in `STRATEGY_INTEGRATION_CONTRACT.md`; no advisor is implemented.
 
 ## 10. Phase ordering rationale
 
