@@ -43,7 +43,12 @@ from app.models.inventory import (
     InventoryEngineeringReview,
     InventoryTransaction,
 )
-from app.models.strategy import StrategyProfile, StrategyRecommendation
+from app.models.strategy import (
+    CampaignStrategyPreferences,
+    StrategyFeedback,
+    StrategyProfile,
+    StrategyRecommendation,
+)
 
 __all__ = [
     "Asset",
@@ -63,6 +68,7 @@ __all__ = [
     "CampaignSoldierBuild",
     "CampaignSoldierLoadout",
     "CampaignSoldierStat",
+    "CampaignStrategyPreferences",
     "CampaignStrategyProfile",
     "CatalogAttributeDefinition",
     "CatalogObject",
@@ -82,6 +88,7 @@ __all__ = [
     "InventoryEngineeringReview",
     "InventoryTransaction",
     "ObjectAsset",
+    "StrategyFeedback",
     "StrategyProfile",
     "StrategyRecommendation",
 ]

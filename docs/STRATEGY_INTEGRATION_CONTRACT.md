@@ -1,6 +1,6 @@
 # Strategy integration inputs (Phase 11 preparation)
 
-Strategy is not implemented by this document. Future advisory logic must consume campaign-scoped factual services and distinguish unknown, missing content, user intent, historical production and current possession. No service may silently change user plans, stock, catalog data or sources to support a recommendation.
+The Phase 11A strategy service consumes campaign-scoped factual services and distinguishes unknown, missing content, user intent, historical production and current possession. See `STRATEGY_SPEC.md` for its implemented boundaries. No service may silently change user plans, stock, catalog data or sources to support a recommendation.
 
 - Inventory and resources: `app.services.inventory.balance(campaign, object_id)` returns known/unknown total, allocated, available, unit and missing-content status; `transaction_history`, `list_allocations` and `pending_engineering_events` expose history, actual equipment and unresolved reconciliation. Balances are keyed by catalog object; callers must use effective-catalog resolution and must not assume that unknown is zero. Reservations do not exist.
 - Stock prerequisites: `inventory.evaluate_requirements_for_inventory` evaluates the existing AND/OR requirement tree using explicit non-inventory satisfied IDs and reports satisfied, shortage, unknown or missing content. Only explicitly modeled possession/resource relationships should be interpreted as stock requirements.

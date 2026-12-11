@@ -551,6 +551,7 @@ Resolved (Phase 2, see `IMPLEMENTATION_PLAN.md`): seeding is done by an idempote
 | `c82a1008f237` | Extends existing plans and objectives with declared intent and typed references. Preserves legacy self-dependencies and completion state; downgrade requires a backup (`ADR-0024`). |
 | `d39a091a1200` | Adds campaign Engineering work orders, reported outcomes and expenditures. Downgrade deliberately requires backup restoration (`ADR-0025`). |
 | `e10a9c026b11` | Adds the inventory ledger, allocations and pending Engineering review states. Historical events are not posted; downgrade requires backup restoration (`ADR-0026`). |
+| `f11a582ca001` | Adds campaign strategy preferences and feedback. Derived recommendations are not persisted; downgrade requires backup restoration (`ADR-0027`). |
 
 ## 11. Curated game-data population (Phase 4, see `docs/DATA_INGESTION.md`)
 

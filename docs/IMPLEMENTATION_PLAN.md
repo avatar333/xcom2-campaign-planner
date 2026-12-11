@@ -97,6 +97,10 @@ Goal: ruleset-aware Engineering work planning and completion, followed by an Eng
 
 Phase 10A/10B provide the campaign ledger, explicit starting balances, actual soldier allocations, Engineering event reconciliation, inventory-aware requirements and Inventory UI (`ADR-0026`, `INVENTORY_SPEC.md`). Phase 10C integration verification is in progress. Reservations are not implemented. Phase 11 factual input interfaces are documented in `STRATEGY_INTEGRATION_CONTRACT.md`; no advisor is implemented.
 
+## Phase 11A — Strategy backend
+
+Deterministic campaign-scoped recommendations, profile weights, feedback and a read-only limited research what-if service are under implementation (`STRATEGY_SPEC.md`, `ADR-0027`). No Strategy UI or unsupported mission/region mechanics are included.
+
 ## 10. Phase ordering rationale
 
 Foundation (schema+campaigns+shell) before the catalog architecture keeps the highest-risk structural guarantee — campaign isolation — proven early and in front of a real UI, before any game-content complexity (content sources, relationships, precedence) is layered on top. The catalog/content-source architecture (Phase 3) comes before the curated importer (Phase 4) because the manual-authoring path (content sources, object CRUD, relationships, images, import/export) is what proves the schema and UI are genuinely data-driven — if a user can build an equivalent of curated content by hand through the UI alone, a future importer is just another producer of the same rows, not a new code path. The Avenger Facility Planner (Phase 5) comes right after the curated data exists, because it is the first screen that exercises real catalog facilities, ruleset overrides, prerequisites and per-campaign isolation end to end and needs only a thin slice of state tracking. Research & dependency planning (Phase 6) before soldiers/builds (Phase 7) and general planning (Phase 8) because plans need object state to derive blocked/ready against. Each phase's "Definition of done" stays independently testable so a new session can verify prior phases are genuinely complete before continuing.

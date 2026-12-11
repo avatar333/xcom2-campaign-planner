@@ -42,6 +42,8 @@ EXPECTED_TABLES = {
     "campaign_soldiers",
     "campaign_soldier_loadouts",
     "campaign_strategy_profiles",
+    "campaign_strategy_preferences",
+    "campaign_strategy_feedback",
     "engineering_work_orders",
     "engineering_outcomes",
     "engineering_expenditures",
