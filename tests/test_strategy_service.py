@@ -122,6 +122,31 @@ def test_shared_prerequisite_is_one_recommendation(real):
     assert all(candidate.facts and candidate.ranking for candidate in strategy.recommend(campaign))
 
 
+def test_engineering_progress_does_not_erase_missing_source(real):
+    from app.extensions import db
+    from app.models import CatalogObjectType, ContentSource
+    from app.services import campaign_sources, engineering
+    from app.services.effective_catalog import bump_version_for_sources
+    from tests.avenger_helpers import attach_source
+
+    campaign = new_campaign('Disabled engineering', 'wotc-standard')
+    source = ContentSource.query.filter_by(slug='lwotc').one()
+    attach_source(campaign, 'lwotc')
+    kind = CatalogObjectType.query.filter_by(slug='weapon').one()
+    target = CatalogObject(source_id=source.id, type_id=kind.id, template_key='DisabledWeapon', slug='disabled-weapon', name='Disabled weapon')
+    db.session.add(target)
+    db.session.commit()
+    bump_version_for_sources([source.id])
+    plan = planning.save_plan(campaign, name='Missing content goal')
+    planning.add_item(campaign, plan, target_type='catalog', object_id=target.id)
+    order = engineering.create_order(campaign, work_type='manufacturing', target_object_id=target.id)
+    engineering.set_progress(campaign, order, 'in_progress')
+    campaign_sources.set_source_enabled(campaign, source, False)
+    candidates = strategy.recommend(campaign)
+    candidate = next(item for item in candidates if (plan.id, plan.items[0].id) in item.goal_ids and item.target_id == target.id)
+    assert candidate.readiness == 'missing_content'
+
+
 def test_alternative_research_paths_are_not_claimed_mandatory(real):
     from app.extensions import db
     from app.models import CatalogRelationship, CatalogRelationshipType

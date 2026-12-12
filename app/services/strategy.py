@@ -549,7 +549,8 @@ def _recommend(campaign, *, include_dismissed=False):
             entry = aggregated[action_key]
             entry['blockers'].update(view.blockers)
             entry['unknowns'].update(view.unknown)
-            if view.readiness not in ('ready', 'actionable'):
+            severity = {'satisfied': 0, 'ready': 1, 'actionable': 1, 'unknown': 2, 'blocked': 3, 'missing_content': 4}
+            if severity.get(view.readiness, 2) > severity.get(entry['readiness'], 2):
                 entry['readiness'] = view.readiness
             if source:
                 entry['sources'].add(source.name)
@@ -561,7 +562,8 @@ def _recommend(campaign, *, include_dismissed=False):
             f'Work order #{order.id}: {order.quantity_requested} requested, {order.quantity_completed} completed, {view.progress}')
         for material in view.materials:
             aggregated[action_key]['evidence'].add(
-                f'Material #{material.object_id}: {material.total if material.total is not None else "unknown"} {material.unit or "units"}')
+                f'Material #{material.object_id}: {material.total if material.total is not None else "unknown"} {material.unit or "units"}'
+                + (' (alternative)' if material.alternative else ''))
     for rule, target_id in evaluate_advice_rules(campaign):
         slug = index.type_slug(target_id)
         category = 'avenger' if slug == 'facility' else 'research' if slug in ('research_project', 'autopsy_project', 'technology') else 'engineering'

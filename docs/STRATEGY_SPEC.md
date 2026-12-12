@@ -6,7 +6,7 @@
 
 ## Snapshot and categories
 
-`context(campaign)` gathers active plans, research browse state, Engineering work and evaluated costs, Avenger grid, soldier planned assignments, selected shared builds, actual allocations, recorded inventory balances, ruleset, difficulty, sources and preferences. `recommend(campaign)` derives research, Engineering, Avenger and build-stock candidates, and exposes stable `(plan_id, objective_id)` goal references alongside labels. Action keys include category, action semantics and target ID; equivalent actions aggregate their goals. Unknown inventory is not zero and manufacturing history is not possession. Missing content and unknown costs are explicit; no stock is reserved.
+`context(campaign)` gathers active plans, research browse state, Engineering work and evaluated costs, Avenger grid, soldier planned assignments, selected shared builds, actual allocations, recorded inventory balances, ruleset, difficulty, sources and preferences. `recommend(campaign)` derives research, Engineering, Avenger and build-stock candidates, and exposes stable `(plan_id, objective_id)` goal references alongside labels. Action keys include category, action semantics and target ID; equivalent actions aggregate their goals and linked Engineering order evidence. Unknown inventory is not zero and manufacturing history is not possession. A soldier's actual allocation is available to that same soldier when evaluating their build, but is not free stock for other soldiers. Missing content and unknown costs are explicit; no stock is reserved.
 
 ## Ranking and feedback
 

@@ -95,11 +95,11 @@ Goal: ruleset-aware Engineering work planning and completion, followed by an Eng
 
 ## Phase 10A — Inventory backend
 
-Phase 10A/10B provide the campaign ledger, explicit starting balances, actual soldier allocations, Engineering event reconciliation, inventory-aware requirements and Inventory UI (`ADR-0026`, `INVENTORY_SPEC.md`). Phase 10C integration verification is in progress. Reservations are not implemented. Phase 11 factual input interfaces are documented in `STRATEGY_INTEGRATION_CONTRACT.md`; no advisor is implemented.
+Phase 10A/10B provide the campaign ledger, explicit starting balances, actual soldier allocations, Engineering event reconciliation, inventory-aware requirements and Inventory UI (`ADR-0026`, `INVENTORY_SPEC.md`). Phase 10C integration verification is complete. Reservations are not implemented. Phase 11 factual input interfaces are documented in `STRATEGY_INTEGRATION_CONTRACT.md`.
 
 ## Phase 11A — Strategy backend
 
-Deterministic campaign-scoped recommendations, profile weights, feedback, validated source-scoped advice rules and a read-only limited research what-if service are implemented (`STRATEGY_SPEC.md`, `ADR-0027`). No Strategy UI or unsupported mission/region mechanics are included.
+Deterministic campaign-scoped recommendations, profile weights, feedback, validated source-scoped advice rules, the Strategy dashboard and a read-only limited research what-if service are implemented (`STRATEGY_SPEC.md`, `ADR-0027`). Phase 11C remains in verification: representative large-campaign performance and the full browser interaction matrix are not yet validated. Unsupported mission/region mechanics are not included.
 
 ## 10. Phase ordering rationale
 
