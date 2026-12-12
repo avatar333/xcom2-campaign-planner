@@ -99,7 +99,7 @@ Phase 10A/10B provide the campaign ledger, explicit starting balances, actual so
 
 ## Phase 11A — Strategy backend
 
-Deterministic campaign-scoped recommendations, profile weights, feedback and a read-only limited research what-if service are under implementation (`STRATEGY_SPEC.md`, `ADR-0027`). No Strategy UI or unsupported mission/region mechanics are included.
+Deterministic campaign-scoped recommendations, profile weights, feedback, validated source-scoped advice rules and a read-only limited research what-if service are implemented (`STRATEGY_SPEC.md`, `ADR-0027`). No Strategy UI or unsupported mission/region mechanics are included.
 
 ## 10. Phase ordering rationale
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed; Phase 11A is in progress.
+Accepted.
 
 ## Decision
 

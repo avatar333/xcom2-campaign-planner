@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from app.extensions import db
 from app.models import (
+    CampaignAvengerCell,
     CampaignBuild,
     CampaignStrategyPreferences,
     CatalogObject,
@@ -41,6 +42,22 @@ class StrategyError(ValueError):
 
 
 @dataclass(frozen=True)
+class CuratedAdviceRule:
+    rule_id: str
+    version: str
+    rulesets: tuple[str, ...]
+    required_sources: tuple[str, ...]
+    condition: str
+    subject_template_key: str
+    subject_source_slug: str
+    action: str
+    rationale: str
+    provenance: str
+    evidence_category: str
+    reference_date: str | None = None
+
+
+@dataclass(frozen=True)
 class Evidence:
     category: str
     description: str
@@ -56,7 +73,9 @@ class Candidate:
     label: str
     readiness: str
     goals: tuple[str, ...]
+    goal_ids: tuple[tuple[int, int], ...]
     facts: tuple[Evidence, ...]
+    prerequisite_evidence: tuple[Evidence, ...]
     alternatives: tuple[str, ...]
     unknowns: tuple[str, ...]
     blockers: tuple[str, ...]
@@ -67,6 +86,7 @@ class Candidate:
     fingerprint: str
     feedback: str | None = None
     feedback_reason: str | None = None
+    advice: tuple[Evidence, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -76,6 +96,7 @@ class StrategyContext:
     ruleset: str | None
     difficulty: str
     sources: tuple[str, ...]
+    source_slugs: tuple[str, ...]
     profile: str
     weights: tuple[tuple[str, int], ...]
     inventory_balances: tuple
@@ -122,9 +143,10 @@ def _context(campaign):
     plan_views = tuple((plan, tuple(items)) for plan, items in planning.plan_views(campaign) if plan.status == "active")
     inventory_ids = {row.catalog_object_id for row in inventory.transaction_history(campaign)}
     inventory_balances = tuple((object_id, inventory.balance(campaign, object_id)) for object_id in sorted(inventory_ids))
+    enabled_sources = tuple(view for view in campaign_sources.list_campaign_sources(campaign.id) if view.enabled)
     return StrategyContext(
         campaign.id, campaign.name, campaign.game_profile_slug, campaign.difficulty,
-        tuple(view.name for view in campaign_sources.list_campaign_sources(campaign.id) if view.enabled),
+        tuple(view.name for view in enabled_sources), tuple(view.slug for view in enabled_sources),
         profile, tuple(sorted(weights.items())), inventory_balances, plan_views, research.browse_research(campaign),
         tuple((order, engineering.evaluate_order(campaign, order)) for order in engineering.list_orders(campaign)),
         avenger.get_grid_view(campaign), tuple(soldiers.list_soldier_views(campaign)),
@@ -132,8 +154,136 @@ def _context(campaign):
     )
 
 
+def _alternatives(campaign, index, graph):
+    from app.domain.requirements import RequirementGroup, RequirementLeaf
+
+    facts = index.facts()
+    satisfied = {key for key, fact in facts.items() if fact.recorded == 'completed' or fact.override_satisfied}
+    result = []
+    visited = set()
+
+    def describe(node):
+        if isinstance(node, RequirementLeaf):
+            return node.name
+        parts = [describe(member) for member in node.members]
+        text = (' or ' if node.logic == 'OR' else ' and ').join(parts)
+        return f'({text})' if len(parts) > 1 else text
+
+    def visit(node):
+        if not isinstance(node, RequirementGroup):
+            return
+        status = inventory.evaluate_requirements_for_inventory(campaign, [node], satisfied_ids=satisfied)
+        if status.state == 'satisfied':
+            return
+        if node.logic == 'OR' and len(node.members) > 1:
+            result.append(describe(node))
+        for child in node.members:
+            visit(child)
+
+    reachable = _unmet_ancestors(campaign, index, graph.target_id) | {graph.target_id}
+    for graph_node in graph.nodes:
+        if graph_node.object_id is None or graph_node.object_id in visited or graph_node.object_id not in reachable:
+            continue
+        visited.add(graph_node.object_id)
+        if graph_node.object_id in satisfied:
+            continue
+        for root in index.roots_for(graph_node.object_id):
+            visit(root)
+    return tuple(dict.fromkeys(result))
+
+
+def _unmet_ancestors(campaign, index, target_id):
+    from app.domain.requirements import RequirementGroup, RequirementLeaf
+
+    facts = index.facts()
+    satisfied = {key for key, fact in facts.items() if fact.recorded == 'completed' or fact.override_satisfied}
+    reachable = set()
+    visited = set()
+    pending = [target_id]
+    while pending:
+        dependent = pending.pop()
+        if dependent in visited or dependent in satisfied:
+            continue
+        visited.add(dependent)
+        nodes = list(index.roots_for(dependent))
+        while nodes:
+            node = nodes.pop()
+            state = inventory.evaluate_requirements_for_inventory(campaign, [node], satisfied_ids=satisfied)
+            if state.state == 'satisfied':
+                continue
+            if isinstance(node, RequirementGroup):
+                nodes.extend(node.members)
+            elif isinstance(node, RequirementLeaf) and node.gating:
+                winner = index.winner_of(node.object_id)
+                if winner is not None:
+                    reachable.add(winner)
+                    pending.append(winner)
+    return reachable
+
+
 def _fingerprint(payload):
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
+
+
+CURATED_ADVICE_RULES: tuple[CuratedAdviceRule, ...] = ()
+
+
+def evaluate_advice_rules(campaign, rules=None):
+    from collections import Counter
+    from urllib.parse import urlparse
+
+    if rules is None:
+        rules = CURATED_ADVICE_RULES
+    with db.session.no_autoflush:
+        snapshot = context(campaign)
+        index = DependencyIndex(campaign, include_missing_requirements=True)
+        valid = []
+        counts = Counter(rule.rule_id for rule in rules if isinstance(rule, CuratedAdviceRule) and isinstance(rule.rule_id, str))
+        for rule in rules:
+            if not isinstance(rule, CuratedAdviceRule) or not isinstance(rule.rule_id, str) or counts[rule.rule_id] != 1:
+                continue
+            strings = (rule.rule_id, rule.version, rule.subject_source_slug, rule.subject_template_key,
+                       rule.action, rule.rationale, rule.provenance, rule.evidence_category, rule.condition)
+            if (any(not isinstance(value, str) or not value.strip() for value in strings)
+                    or not isinstance(rule.rulesets, tuple) or not rule.rulesets
+                    or not isinstance(rule.required_sources, tuple) or not rule.required_sources
+                    or any(not isinstance(value, str) or not value.strip() for value in rule.rulesets + rule.required_sources)
+                    or rule.evidence_category not in ('community_opinion', 'curated_guidance')
+                    or rule.condition not in ('available_research', 'active_objective')):
+                continue
+            try:
+                reference = urlparse(rule.provenance)
+                valid_reference = reference.scheme in ('http', 'https') and bool(reference.hostname) and reference.username is None and reference.password is None
+            except ValueError:
+                valid_reference = False
+            if not valid_reference:
+                continue
+            if snapshot.ruleset not in rule.rulesets or not set(rule.required_sources) <= set(snapshot.source_slugs):
+                continue
+            if rule.subject_source_slug not in snapshot.source_slugs:
+                continue
+            source = ContentSource.query.filter_by(slug=rule.subject_source_slug).first()
+            subject = CatalogObject.query.filter_by(source_id=source.id, template_key=rule.subject_template_key).first() if source else None
+            if subject is None:
+                continue
+            winner = index.winner_of(subject.id)
+            if winner is None:
+                continue
+            if rule.condition == 'available_research':
+                if index.type_slug(winner) not in ('research_project', 'autopsy_project', 'technology'):
+                    continue
+                readiness, _, _ = planning._object_evaluation(index, winner)
+                if readiness != 'ready':
+                    continue
+            else:
+                matches = [evaluation for plan, evaluations in snapshot.plans for evaluation in evaluations
+                           if evaluation.item.intent_state not in ('completed', 'cancelled')
+                           and evaluation.readiness == 'ready'
+                           and any(index.winner_of(target) == winner for target in evaluation.object_ids)]
+                if not matches:
+                    continue
+            valid.append((rule, winner))
+        return tuple(sorted(valid, key=lambda entry: (entry[0].rule_id, entry[0].version)))
 
 
 def recommend(campaign, *, include_dismissed=False):
@@ -148,16 +298,18 @@ def _recommend(campaign, *, include_dismissed=False):
     profile = PROFILES.get(snapshot.profile, {})
     aggregated = {}
 
-    def add(category, action, target_id, label, readiness, goal, priority, blockers=(), unknowns=(), source=None, effect=None, evidence=None):
+    def add(category, action, target_id, label, readiness, goal, priority, blockers=(), unknowns=(), source=None, effect=None, evidence=None, goal_id=None):
         key = f"{category}:{action}:{target_id}"
         entry = aggregated.setdefault(key, {"category": category, "target_id": target_id, "label": label,
             "readiness": readiness, "goals": set(), "priority": 0, "blockers": set(), "unknowns": set(),
-            "sources": set(), "effects": set(), "evidence": set(), "alternatives": set()})
+            "sources": set(), "effects": set(), "evidence": set(), "alternatives": set(), "goal_ids": set(), "advice": set()})
         severity = {"satisfied": 0, "ready": 1, "actionable": 1, "unknown": 2, "blocked": 3, "missing_content": 4}
         if severity.get(readiness, 2) > severity.get(entry["readiness"], 2):
             entry["readiness"] = readiness
         if goal:
             entry["goals"].add(goal)
+        if goal_id is not None:
+            entry["goal_ids"].add(goal_id)
         entry["priority"] = max(entry["priority"], priority)
         entry["blockers"].update(blockers)
         entry["unknowns"].update(unknowns)
@@ -167,6 +319,44 @@ def _recommend(campaign, *, include_dismissed=False):
             entry["effects"].add(effect)
         if evidence:
             entry["evidence"].add(evidence)
+
+    def available_for_soldier(balance, object_id, soldier_id):
+        if not balance.known:
+            return None
+        assigned = sum(allocation.quantity_micros for allocation in snapshot.allocations
+                       if allocation.soldier_id == soldier_id
+                       and (index.winner_of(allocation.catalog_object_id) or allocation.catalog_object_id) == object_id)
+        return balance.available + Decimal(assigned) / inventory.SCALE
+
+    def add_graph_evidence(action_key, graph, label):
+        entry = aggregated.get(action_key)
+        if entry is None:
+            return
+        nodes = {node.node_id: node for node in graph.nodes}
+        target = f'o{graph.target_id}'
+        pending = [target]
+        visited = set()
+        while pending:
+            current = pending.pop()
+            if current in visited:
+                continue
+            visited.add(current)
+            node = nodes.get(current)
+            if node is None or (current != target and node.kind == 'object'):
+                continue
+            for edge in graph.edges:
+                if edge.target != current:
+                    continue
+                source_node = nodes.get(edge.source)
+                if source_node is None:
+                    continue
+                if source_node.kind == 'gate':
+                    pending.append(edge.source)
+                else:
+                    requirement = f'{source_node.name} (catalog #{source_node.object_id})'
+                    if edge.amount is not None:
+                        requirement += f' × {edge.amount:g}'
+                    entry['evidence'].add(f'{label}: {edge.relationship or "prerequisite"} {requirement}')
 
     def linked_goals_for_object(object_id):
         winner = index.winner_of(object_id)
@@ -178,7 +368,7 @@ def _recommend(campaign, *, include_dismissed=False):
                 if any(target == object_id or (winner is not None and index.winner_of(target) == winner)
                        for target in evaluation.object_ids):
                     priority = max(0, min(3, evaluation.item.priority)) + max(0, planning.PRIORITIES.get(plan.priority, 1) - 1)
-                    linked.append((f"{plan.name}: {evaluation.label}", priority))
+                    linked.append((f"{plan.name}: {evaluation.label}", priority, (plan.id, evaluation.item.id)))
         return linked
 
     for plan, evaluations in snapshot.plans:
@@ -196,17 +386,34 @@ def _recommend(campaign, *, include_dismissed=False):
                 winner = index.winner_of(obj.id)
                 if winner is not None:
                     _, graph = planning.requirement_graph(campaign, winner)
-                    graph_names = {node.object_id: node.name for node in graph.nodes if node.object_id is not None}
-                    alternatives_by_target[winner] = [' or '.join(graph_names.get(member, f'Object #{member}') for member in group.member_ids)
-                                                      for group in graph.analysis.alternatives]
-                    mandatory = set(graph.analysis.mandatory_steps)
+                    alternatives_by_target[winner] = _alternatives(campaign, index, graph)
+                    reachable = _unmet_ancestors(campaign, index, winner)
+                    mandatory = set(graph.analysis.mandatory_steps) & reachable
+                    optional = set(graph.analysis.optional_steps) & reachable
+                    for node in graph.nodes:
+                        if node.object_id is None or node.object_id == winner or node.object_id not in optional:
+                            continue
+                        slug = index.type_slug(node.object_id)
+                        if slug not in ("research_project", "autopsy_project", "technology", "facility"):
+                            continue
+                        state, _, _ = planning._object_evaluation(index, node.object_id)
+                        if state != 'ready':
+                            continue
+                        category = 'avenger' if slug == 'facility' else 'research'
+                        node_obj = db.session.get(CatalogObject, node.object_id)
+                        node_source = db.session.get(ContentSource, node_obj.source_id) if node_obj else None
+                        add(category, 'pursue', node.object_id, f'Pursue {node.name}', state, goal, priority,
+                            source=node_source.name if node_source else None,
+                            effect='One alternative toward the linked objective; other paths may exist.',
+                            evidence='Optional catalog prerequisite and campaign progress', goal_id=(plan.id, item.id))
+                        add_graph_evidence(f'{category}:pursue:{node.object_id}', graph, f'Alternative for {goal}')
                     for node in graph.nodes:
                         if node.object_id is None or node.object_id == winner or node.object_id not in mandatory:
                             continue
                         slug = index.type_slug(node.object_id)
                         if slug not in ("research_project", "autopsy_project", "technology", "facility"):
                             continue
-                        state, reasons, _ = planning._object_evaluation(index, node.object_id)
+                        state, _, _ = planning._object_evaluation(index, node.object_id)
                         if state != "ready":
                             continue
                         category = "avenger" if slug == "facility" else "research"
@@ -214,7 +421,8 @@ def _recommend(campaign, *, include_dismissed=False):
                         node_source = db.session.get(ContentSource, node_obj.source_id) if node_obj else None
                         add(category, "pursue", node.object_id, f"Pursue {node.name}", state, goal, priority,
                             source=node_source.name if node_source else None, effect="Advances the linked objective's requirements.",
-                            evidence="Mandatory catalog prerequisite and campaign progress")
+                            evidence="Mandatory catalog prerequisite and campaign progress", goal_id=(plan.id, item.id))
+                        add_graph_evidence(f'{category}:pursue:{node.object_id}', graph, f'Requirement for {goal}')
             if item.target_type == "catalog" and evaluation.object_ids:
                 obj = db.session.get(CatalogObject, evaluation.object_ids[0])
                 if obj:
@@ -226,9 +434,12 @@ def _recommend(campaign, *, include_dismissed=False):
                     add(category, "pursue", resolved_id, f"Pursue {effective_obj.name}", evaluation.readiness, goal, priority,
                         blockers=evaluation.blockers, unknowns=tuple(evaluation.blockers) if evaluation.readiness == "unknown" else (),
                         source=source.name if source else None, effect="Advances the selected campaign objective.",
-                        evidence="Campaign planning objective and effective catalog")
+                        evidence="Campaign planning objective and effective catalog", goal_id=(plan.id, item.id))
                     if index.winner_of(obj.id) is not None:
-                        aggregated[f"{category}:pursue:{resolved_id}"]["alternatives"].update(filter(None, alternatives_by_target.get(resolved_id, ())))
+                        action_key = f"{category}:pursue:{resolved_id}"
+                        aggregated[action_key]["alternatives"].update(filter(None, alternatives_by_target.get(resolved_id, ())))
+                        _, graph = planning.requirement_graph(campaign, resolved_id)
+                        add_graph_evidence(action_key, graph, f'Requirements for {goal}')
             if item.build_template_id:
                 template = db.session.get(CampaignBuild, item.build_template_id)
                 if template:
@@ -241,7 +452,8 @@ def _recommend(campaign, *, include_dismissed=False):
                         if obj is None:
                             continue
                         balance = inventory.balance(campaign, object_id)
-                        if balance.known and balance.available >= Decimal(needed) and not balance.missing_content:
+                        available = available_for_soldier(balance, object_id, item.soldier_id)
+                        if balance.known and available >= Decimal(needed) and not balance.missing_content:
                             continue
                         if balance.missing_content:
                             readiness, detail = "missing_content", "The required content source is unavailable."
@@ -250,17 +462,15 @@ def _recommend(campaign, *, include_dismissed=False):
                         elif not balance.known:
                             readiness, detail = "unknown", "Inventory is not tracked; ownership is unknown."
                         else:
-                            readiness, detail = "blocked", f"Requires {needed}; {balance.available} available and {balance.allocated} allocated."
+                            readiness, detail = "blocked", f"Requires {needed}; {available} available for this objective and {balance.allocated} allocated overall."
                         source = db.session.get(ContentSource, obj.source_id)
                         add("inventory", "obtain", obj.id, f"Review {obj.name} stock", readiness, goal, priority,
-                            blockers=(detail,) if readiness == "blocked" else (), unknowns=(detail,) if readiness == "unknown" else (),
+                            blockers=(detail,) if readiness in ("blocked", "missing_content") else (), unknowns=(detail,) if readiness == "unknown" else (),
                             source=source.name if source else None, effect="May supply the planned build; no stock is reserved.",
-                            evidence="Build template components and campaign inventory ledger")
-    represented_builds = {evaluation.item.build_template_id for plan, evaluations in snapshot.plans for evaluation in evaluations
-                          if evaluation.item.build_template_id and evaluation.item.intent_state not in ('completed', 'cancelled')}
+                            evidence="Build template components and campaign inventory ledger", goal_id=(plan.id, item.id))
     for soldier in snapshot.soldiers:
         for assignment in soldier.assignments:
-            if assignment.build is None or assignment.build.id in represented_builds:
+            if assignment.build is None:
                 continue
             template = db.session.get(CampaignBuild, assignment.build.id)
             if template is None:
@@ -274,10 +484,11 @@ def _recommend(campaign, *, include_dismissed=False):
                 if obj is None:
                     continue
                 balance = inventory.balance(campaign, object_id)
-                if balance.known and balance.available >= Decimal(needed) and not balance.missing_content:
+                available = available_for_soldier(balance, object_id, soldier.id)
+                if balance.known and available >= Decimal(needed) and not balance.missing_content:
                     continue
                 state = 'missing_content' if balance.missing_content else 'unknown' if not balance.known or balance.ownership_model == 'squad_wide' else 'blocked'
-                message = 'The required content source is unavailable.' if state == 'missing_content' else 'A squad-wide entitlement is not individual inventory.' if balance.ownership_model == 'squad_wide' else 'Inventory is not tracked; ownership is unknown.' if state == 'unknown' else f'Requires {needed}; {balance.available} available and {balance.allocated} allocated.'
+                message = 'The required content source is unavailable.' if state == 'missing_content' else 'A squad-wide entitlement is not individual inventory.' if balance.ownership_model == 'squad_wide' else 'Inventory is not tracked; ownership is unknown.' if state == 'unknown' else f'Requires {needed}; {available} available for this soldier and {balance.allocated} allocated overall.'
                 source = db.session.get(ContentSource, obj.source_id)
                 add('inventory', 'obtain', obj.id, f'Review {obj.name} stock', state,
                     f'{soldier.display_name}: {template.name}', 0,
@@ -286,7 +497,7 @@ def _recommend(campaign, *, include_dismissed=False):
                     effect='May supply the planned soldier build; no stock is reserved.',
                     evidence='Soldier planned build and campaign inventory ledger')
     for card in snapshot.research.cards:
-        if card.ref.status != 'available':
+        if card.ref.status != 'available' or card.ref.type_slug not in ('research_project', 'autopsy_project', 'technology'):
             continue
         status, blockers, _ = planning._object_evaluation(index, card.ref.object_id)
         add('research', 'pursue', card.ref.object_id, f'Pursue {card.ref.name}', status, None, 0,
@@ -300,7 +511,9 @@ def _recommend(campaign, *, include_dismissed=False):
         target = cell.facility.object_id
         state, reasons, _ = planning._object_evaluation(index, target)
         room_reasons = (cell.room_blocker,) if cell.room_blocker else ()
-        if room_reasons:
+        if not cell.facility.is_available:
+            state = 'missing_content'
+        elif room_reasons:
             state = 'blocked'
         elif state == 'ready':
             state = 'unknown'
@@ -316,12 +529,46 @@ def _recommend(campaign, *, include_dismissed=False):
         if obj is None:
             continue
         source = db.session.get(ContentSource, obj.source_id)
-        goals = linked_goals_for_object(obj.id) or [(None, max(0, min(3, order.priority)))]
-        for goal, priority in goals:
-            add("engineering", "work", order.id, f"Review {obj.name} engineering work", view.readiness, goal,
-                max(priority, max(0, min(3, order.priority))), blockers=view.blockers, unknowns=view.unknown,
-                source=source.name if source else None, effect="Advances the recorded work order, not proof of ownership.",
-                evidence="Campaign engineering work order and evaluated requirements")
+        linked = linked_goals_for_object(obj.id)
+        resolved_id = index.winner_of(obj.id) or obj.id
+        category = 'avenger' if order.work_type == 'facility_construction' else 'engineering'
+        action_key = f'{category}:pursue:{resolved_id}'
+        if order.work_type == 'facility_construction':
+            cell = db.session.get(CampaignAvengerCell, order.cell_id) if order.cell_id else None
+            facility_key = f'avenger:construct-{cell.coordinate}:{resolved_id}' if cell else None
+            if facility_key in aggregated:
+                action_key = facility_key
+        if action_key not in aggregated:
+            action_key = f'engineering:work:{order.id}'
+            for goal, priority, goal_id in linked or [(None, max(0, min(3, order.priority)), None)]:
+                add('engineering', 'work', order.id, f'Review {obj.name} engineering work', view.readiness, goal,
+                    max(priority, max(0, min(3, order.priority))), blockers=view.blockers, unknowns=view.unknown,
+                    source=source.name if source else None, effect='Advances the recorded work order, not proof of ownership.',
+                    evidence='Campaign engineering work order and evaluated requirements', goal_id=goal_id)
+        else:
+            entry = aggregated[action_key]
+            entry['blockers'].update(view.blockers)
+            entry['unknowns'].update(view.unknown)
+            if view.readiness not in ('ready', 'actionable'):
+                entry['readiness'] = view.readiness
+            if source:
+                entry['sources'].add(source.name)
+            for goal, priority, goal_id in linked:
+                entry['goals'].add(goal)
+                entry['goal_ids'].add(goal_id)
+                entry['priority'] = max(entry['priority'], priority)
+        aggregated[action_key]['evidence'].add(
+            f'Work order #{order.id}: {order.quantity_requested} requested, {order.quantity_completed} completed, {view.progress}')
+        for material in view.materials:
+            aggregated[action_key]['evidence'].add(
+                f'Material #{material.object_id}: {material.total if material.total is not None else "unknown"} {material.unit or "units"}')
+    for rule, target_id in evaluate_advice_rules(campaign):
+        slug = index.type_slug(target_id)
+        category = 'avenger' if slug == 'facility' else 'research' if slug in ('research_project', 'autopsy_project', 'technology') else 'engineering'
+        key = f'{category}:pursue:{target_id}'
+        if key not in aggregated or aggregated[key]['readiness'] not in ('ready', 'actionable'):
+            continue
+        aggregated[key]['advice'].add((rule.evidence_category, f'{rule.action}: {rule.rationale}', rule.provenance, rule.rule_id, rule.version))
     feedback = {row.action_key: row for row in StrategyFeedback.query.filter_by(campaign_id=campaign.id).all()}
     result = []
     for key, entry in aggregated.items():
@@ -338,19 +585,23 @@ def _recommend(campaign, *, include_dismissed=False):
                    f"Linked goals contribution: {min(len(goals), 5) * 2}",
                    f"Readiness contribution: {2 if readiness in ('ready', 'actionable') else 0}",
                    f"Profile and preference contribution: {weight}")
-        fingerprint = _fingerprint({"campaign_id": campaign.id, "key": key, "goals": goals, "priority": entry["priority"], "readiness": readiness,
+        fingerprint = _fingerprint({"campaign_id": campaign.id, "key": key, "goals": goals, "goal_ids": sorted(entry["goal_ids"]), "priority": entry["priority"], "readiness": readiness,
                                     "blockers": sorted(entry["blockers"]), "unknowns": sorted(entry["unknowns"]),
                                     "sources": sorted(entry["sources"]), "alternatives": sorted(entry["alternatives"]),
                                     "ruleset": snapshot.ruleset, "enabled_sources": snapshot.sources,
-                                    "evidence": sorted(entry["evidence"]), "effects": sorted(entry["effects"])})
+                                    "evidence": sorted(entry["evidence"]), "effects": sorted(entry["effects"]),
+                                    "advice": sorted(entry["advice"])})
         row = feedback.get(key)
         disposition = row.disposition if row and row.fingerprint == fingerprint else None
         if disposition in ("dismissed", "deferred") and not include_dismissed:
             continue
         result.append(Candidate(campaign.id, key, entry["category"], entry["target_id"], entry["label"], readiness, goals,
-            tuple(Evidence("fact", text, "campaign and catalog") for text in sorted(entry["evidence"])),
-            tuple(sorted(entry["alternatives"])), tuple(sorted(entry["unknowns"])), tuple(sorted(entry["blockers"])), tuple(sorted(entry["sources"])),
-            " ".join(sorted(entry["effects"])), score, ranking, fingerprint, disposition, row.reason if disposition else None))
+            tuple(sorted(entry["goal_ids"])), tuple(Evidence("fact", text, "campaign and catalog") for text in sorted(entry["evidence"])),
+            tuple(Evidence('catalog_requirement', text, 'effective catalog and enabled sources') for text in sorted(entry['evidence']) if text.startswith(('Requirement for ', 'Requirements for ', 'Alternative for '))),
+            tuple(sorted(entry["alternatives"])),  tuple(sorted(entry["unknowns"])), tuple(sorted(entry["blockers"])), tuple(sorted(entry["sources"])),
+            " ".join(sorted(entry["effects"])), score, ranking, fingerprint, disposition, row.reason if disposition else None,
+            tuple(Evidence(category, f'{rule_id} v{version}: {rationale}', provenance)
+                  for category, rationale, provenance, rule_id, version in sorted(entry['advice']))))
     return tuple(sorted(result, key=lambda item: (-item.score, item.action_key)))
 
 
