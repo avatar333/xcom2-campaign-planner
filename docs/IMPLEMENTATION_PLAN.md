@@ -99,7 +99,7 @@ Phase 10A/10B provide the campaign ledger, explicit starting balances, actual so
 
 ## Phase 11A — Strategy backend
 
-Deterministic campaign-scoped recommendations, profile weights, feedback, validated source-scoped advice rules, the Strategy dashboard and a read-only limited research what-if service are implemented (`STRATEGY_SPEC.md`, `ADR-0027`). Phase 11C remains in verification: representative large-campaign performance and the full browser interaction matrix are not yet validated. Unsupported mission/region mechanics are not included.
+Deterministic campaign-scoped recommendations, profile weights, feedback, validated source-scoped advice rules, the Strategy dashboard and a read-only limited research what-if service are implemented (`STRATEGY_SPEC.md`, `ADR-0027`). Phase 11C verification includes an isolated synthetic performance workload and headless browser checks for comparison, feedback, profile persistence, missing sources, unknown stock and campaign switching; measurements are documented in `STRATEGY_SPEC.md`. Unsupported mission/region mechanics are not included.
 
 ## 10. Phase ordering rationale
 

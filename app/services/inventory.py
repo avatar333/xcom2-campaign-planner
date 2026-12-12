@@ -89,10 +89,13 @@ class RequirementResult:
     descriptions: tuple[str, ...]
 
 
-def evaluate_requirements_for_inventory(campaign, roots, *, quantity=1, cost_basis=None, satisfied_ids=None):
+def evaluate_requirements_for_inventory(campaign, roots, *, quantity=1, cost_basis=None, satisfied_ids=None, index=None, balances=None):
     from app.domain.requirements import RequirementGroup, RequirementLeaf
 
-    index = DependencyIndex(campaign, include_missing_requirements=True)
+    index = index or DependencyIndex(campaign, include_missing_requirements=True)
+    if index.campaign.id != campaign.id:
+        raise InventoryError("Dependency index belongs to a different campaign.")
+    balances = balances if balances is not None else {}
 
     def visit(node):
         if isinstance(node, RequirementGroup):
@@ -124,9 +127,13 @@ def evaluate_requirements_for_inventory(campaign, roots, *, quantity=1, cost_bas
             met = winner in satisfied_ids or node.object_id in satisfied_ids
             return RequirementResult('satisfied' if met else 'shortage',
                                      () if met else (f'{node.name}: prerequisite incomplete',))
-        current = balance(campaign, winner)
+        if winner not in balances:
+            balances[winner] = balance(campaign, winner, index=index)
+        current = balances[winner]
         if not current.known and node.object_id != winner:
-            current = balance(campaign, node.object_id)
+            if node.object_id not in balances:
+                balances[node.object_id] = balance(campaign, node.object_id, index=index)
+            current = balances[node.object_id]
         if not current.known:
             return RequirementResult('unknown', (f'{node.name}: inventory is not tracked',))
         if current.unit != 'item':
@@ -151,11 +158,14 @@ def _object(object_id):
     return obj
 
 
-def balance(campaign, object_id):
+def balance(campaign, object_id, *, index=None):
     from app.domain.attributes import parse_attributes_json
 
     obj = _object(object_id)
-    missing = DependencyIndex(campaign).winner_of(object_id) is None
+    index = index or DependencyIndex(campaign)
+    if index.campaign.id != campaign.id:
+        raise InventoryError("Dependency index belongs to a different campaign.")
+    missing = index.winner_of(object_id) is None
     model = parse_attributes_json(obj.attributes or "{}").get("ownership_model") or "unknown"
     rows = InventoryTransaction.query.filter_by(campaign_id=campaign.id, catalog_object_id=object_id).all()
     if not rows or not any(row.transaction_type == "initial" for row in rows):

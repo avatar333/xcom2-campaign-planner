@@ -142,7 +142,8 @@ def _context(campaign):
     profile, weights = _preferences(campaign)
     plan_views = tuple((plan, tuple(items)) for plan, items in planning.plan_views(campaign) if plan.status == "active")
     inventory_ids = {row.catalog_object_id for row in inventory.transaction_history(campaign)}
-    inventory_balances = tuple((object_id, inventory.balance(campaign, object_id)) for object_id in sorted(inventory_ids))
+    inventory_index = DependencyIndex(campaign)
+    inventory_balances = tuple((object_id, inventory.balance(campaign, object_id, index=inventory_index)) for object_id in sorted(inventory_ids))
     enabled_sources = tuple(view for view in campaign_sources.list_campaign_sources(campaign.id) if view.enabled)
     return StrategyContext(
         campaign.id, campaign.name, campaign.game_profile_slug, campaign.difficulty,
@@ -154,7 +155,7 @@ def _context(campaign):
     )
 
 
-def _alternatives(campaign, index, graph):
+def _alternatives(campaign, index, graph, *, reachable=None, balances=None):
     from app.domain.requirements import RequirementGroup, RequirementLeaf
 
     facts = index.facts()
@@ -172,7 +173,7 @@ def _alternatives(campaign, index, graph):
     def visit(node):
         if not isinstance(node, RequirementGroup):
             return
-        status = inventory.evaluate_requirements_for_inventory(campaign, [node], satisfied_ids=satisfied)
+        status = inventory.evaluate_requirements_for_inventory(campaign, [node], satisfied_ids=satisfied, index=index, balances=balances)
         if status.state == 'satisfied':
             return
         if node.logic == 'OR' and len(node.members) > 1:
@@ -180,7 +181,7 @@ def _alternatives(campaign, index, graph):
         for child in node.members:
             visit(child)
 
-    reachable = _unmet_ancestors(campaign, index, graph.target_id) | {graph.target_id}
+    reachable = (reachable if reachable is not None else _unmet_ancestors(campaign, index, graph.target_id, balances=balances)) | {graph.target_id}
     for graph_node in graph.nodes:
         if graph_node.object_id is None or graph_node.object_id in visited or graph_node.object_id not in reachable:
             continue
@@ -192,7 +193,7 @@ def _alternatives(campaign, index, graph):
     return tuple(dict.fromkeys(result))
 
 
-def _unmet_ancestors(campaign, index, target_id):
+def _unmet_ancestors(campaign, index, target_id, *, balances=None):
     from app.domain.requirements import RequirementGroup, RequirementLeaf
 
     facts = index.facts()
@@ -208,7 +209,7 @@ def _unmet_ancestors(campaign, index, target_id):
         nodes = list(index.roots_for(dependent))
         while nodes:
             node = nodes.pop()
-            state = inventory.evaluate_requirements_for_inventory(campaign, [node], satisfied_ids=satisfied)
+            state = inventory.evaluate_requirements_for_inventory(campaign, [node], satisfied_ids=satisfied, index=index, balances=balances)
             if state.state == 'satisfied':
                 continue
             if isinstance(node, RequirementGroup):
@@ -228,15 +229,17 @@ def _fingerprint(payload):
 CURATED_ADVICE_RULES: tuple[CuratedAdviceRule, ...] = ()
 
 
-def evaluate_advice_rules(campaign, rules=None):
+def evaluate_advice_rules(campaign, rules=None, *, snapshot=None, index=None):
     from collections import Counter
     from urllib.parse import urlparse
 
     if rules is None:
         rules = CURATED_ADVICE_RULES
     with db.session.no_autoflush:
-        snapshot = context(campaign)
-        index = DependencyIndex(campaign, include_missing_requirements=True)
+        snapshot = snapshot or context(campaign)
+        index = index or DependencyIndex(campaign, include_missing_requirements=True)
+        if snapshot.campaign_id != campaign.id or index.campaign.id != campaign.id:
+            raise StrategyError("Advice context belongs to a different campaign.")
         valid = []
         counts = Counter(rule.rule_id for rule in rules if isinstance(rule, CuratedAdviceRule) and isinstance(rule.rule_id, str))
         for rule in rules:
@@ -286,17 +289,34 @@ def evaluate_advice_rules(campaign, rules=None):
         return tuple(sorted(valid, key=lambda entry: (entry[0].rule_id, entry[0].version)))
 
 
-def recommend(campaign, *, include_dismissed=False):
+def recommend(campaign, *, include_dismissed=False, snapshot=None):
     with db.session.no_autoflush:
-        return _recommend(campaign, include_dismissed=include_dismissed)
+        return _recommend(campaign, include_dismissed=include_dismissed, snapshot=snapshot)
 
 
-def _recommend(campaign, *, include_dismissed=False):
-    snapshot = context(campaign)
+def _recommend(campaign, *, include_dismissed=False, snapshot=None):
+    snapshot = snapshot or context(campaign)
+    if snapshot.campaign_id != campaign.id:
+        raise StrategyError("Strategy snapshot belongs to a different campaign.")
     index = DependencyIndex(campaign, include_missing_requirements=True)
     preferences = dict(snapshot.weights)
+    stock_cache = dict(snapshot.inventory_balances)
     profile = PROFILES.get(snapshot.profile, {})
     aggregated = {}
+    graph_cache = {}
+    readiness_cache = {}
+    reachable_cache = {}
+    alternative_cache = {}
+
+    def graph_for(target):
+        if target not in graph_cache:
+            graph_cache[target] = planning.requirement_graph(campaign, target, index=index)[1]
+        return graph_cache[target]
+
+    def readiness_for(target):
+        if target not in readiness_cache:
+            readiness_cache[target] = planning._object_evaluation(index, target, balances=stock_cache)
+        return readiness_cache[target]
 
     def add(category, action, target_id, label, readiness, goal, priority, blockers=(), unknowns=(), source=None, effect=None, evidence=None, goal_id=None):
         key = f"{category}:{action}:{target_id}"
@@ -385,9 +405,12 @@ def _recommend(campaign, *, include_dismissed=False):
                     continue
                 winner = index.winner_of(obj.id)
                 if winner is not None:
-                    _, graph = planning.requirement_graph(campaign, winner)
-                    alternatives_by_target[winner] = _alternatives(campaign, index, graph)
-                    reachable = _unmet_ancestors(campaign, index, winner)
+                    graph = graph_for(winner)
+                    if winner not in reachable_cache:
+                        reachable_cache[winner] = _unmet_ancestors(campaign, index, winner, balances=stock_cache)
+                        alternative_cache[winner] = _alternatives(campaign, index, graph, reachable=reachable_cache[winner], balances=stock_cache)
+                    alternatives_by_target[winner] = alternative_cache[winner]
+                    reachable = reachable_cache[winner]
                     mandatory = set(graph.analysis.mandatory_steps) & reachable
                     optional = set(graph.analysis.optional_steps) & reachable
                     for node in graph.nodes:
@@ -396,7 +419,7 @@ def _recommend(campaign, *, include_dismissed=False):
                         slug = index.type_slug(node.object_id)
                         if slug not in ("research_project", "autopsy_project", "technology", "facility"):
                             continue
-                        state, _, _ = planning._object_evaluation(index, node.object_id)
+                        state, _, _ = readiness_for(node.object_id)
                         if state != 'ready':
                             continue
                         category = 'avenger' if slug == 'facility' else 'research'
@@ -413,7 +436,7 @@ def _recommend(campaign, *, include_dismissed=False):
                         slug = index.type_slug(node.object_id)
                         if slug not in ("research_project", "autopsy_project", "technology", "facility"):
                             continue
-                        state, _, _ = planning._object_evaluation(index, node.object_id)
+                        state, _, _ = readiness_for(node.object_id)
                         if state != "ready":
                             continue
                         category = "avenger" if slug == "facility" else "research"
@@ -438,7 +461,7 @@ def _recommend(campaign, *, include_dismissed=False):
                     if index.winner_of(obj.id) is not None:
                         action_key = f"{category}:pursue:{resolved_id}"
                         aggregated[action_key]["alternatives"].update(filter(None, alternatives_by_target.get(resolved_id, ())))
-                        _, graph = planning.requirement_graph(campaign, resolved_id)
+                        graph = graph_for(resolved_id)
                         add_graph_evidence(action_key, graph, f'Requirements for {goal}')
             if item.build_template_id:
                 template = db.session.get(CampaignBuild, item.build_template_id)
@@ -451,7 +474,7 @@ def _recommend(campaign, *, include_dismissed=False):
                         obj = db.session.get(CatalogObject, object_id)
                         if obj is None:
                             continue
-                        balance = inventory.balance(campaign, object_id)
+                        balance = inventory.balance(campaign, object_id, index=index)
                         available = available_for_soldier(balance, object_id, item.soldier_id)
                         if balance.known and available >= Decimal(needed) and not balance.missing_content:
                             continue
@@ -483,7 +506,7 @@ def _recommend(campaign, *, include_dismissed=False):
                 obj = db.session.get(CatalogObject, object_id)
                 if obj is None:
                     continue
-                balance = inventory.balance(campaign, object_id)
+                balance = inventory.balance(campaign, object_id, index=index)
                 available = available_for_soldier(balance, object_id, soldier.id)
                 if balance.known and available >= Decimal(needed) and not balance.missing_content:
                     continue
@@ -499,7 +522,7 @@ def _recommend(campaign, *, include_dismissed=False):
     for card in snapshot.research.cards:
         if card.ref.status != 'available' or card.ref.type_slug not in ('research_project', 'autopsy_project', 'technology'):
             continue
-        status, blockers, _ = planning._object_evaluation(index, card.ref.object_id)
+        status, blockers, _ = readiness_for(card.ref.object_id)
         add('research', 'pursue', card.ref.object_id, f'Pursue {card.ref.name}', status, None, 0,
             blockers=blockers if status in ('blocked', 'missing_content') else (),
             unknowns=blockers if status == 'unknown' else (), source=card.ref.source_name,
@@ -509,7 +532,7 @@ def _recommend(campaign, *, include_dismissed=False):
         if cell.facility is None or cell.build_state != 'planned':
             continue
         target = cell.facility.object_id
-        state, reasons, _ = planning._object_evaluation(index, target)
+        state, reasons, _ = readiness_for(target)
         room_reasons = (cell.room_blocker,) if cell.room_blocker else ()
         if not cell.facility.is_available:
             state = 'missing_content'
@@ -564,7 +587,7 @@ def _recommend(campaign, *, include_dismissed=False):
             aggregated[action_key]['evidence'].add(
                 f'Material #{material.object_id}: {material.total if material.total is not None else "unknown"} {material.unit or "units"}'
                 + (' (alternative)' if material.alternative else ''))
-    for rule, target_id in evaluate_advice_rules(campaign):
+    for rule, target_id in evaluate_advice_rules(campaign, snapshot=snapshot, index=index):
         slug = index.type_slug(target_id)
         category = 'avenger' if slug == 'facility' else 'research' if slug in ('research_project', 'autopsy_project', 'technology') else 'engineering'
         key = f'{category}:pursue:{target_id}'

@@ -119,8 +119,10 @@ def _strict_requirement(node):
     return RequirementGroup(logic=node.logic, members=tuple(_strict_requirement(member) for member in node.members))
 
 
-def requirement_graph(campaign, object_id):
-    index = DependencyIndex(campaign, include_missing_requirements=True)
+def requirement_graph(campaign, object_id, *, index=None):
+    index = index or DependencyIndex(campaign, include_missing_requirements=True)
+    if index.campaign.id != campaign.id:
+        raise PlanningError("Dependency index belongs to a different campaign.")
     obj = db.session.get(CatalogObject, object_id)
     if obj is None:
         raise PlanningError("That catalog object no longer exists.")
@@ -146,7 +148,7 @@ def requirement_graph(campaign, object_id):
     return index, build_dependency_graph(target, facts, requirements)
 
 
-def _object_evaluation(index, object_id):
+def _object_evaluation(index, object_id, *, balances=None):
     obj = db.session.get(CatalogObject, object_id)
     if obj is None:
         return "missing_content", [f"Broken catalog reference #{object_id}"], []
@@ -163,7 +165,8 @@ def _object_evaluation(index, object_id):
     requirements = index.roots_for(winner)
     from app.services import inventory
 
-    stock = inventory.evaluate_requirements_for_inventory(index.campaign, requirements, satisfied_ids=explicit)
+    balances = balances if balances is not None else {}
+    stock = inventory.evaluate_requirements_for_inventory(index.campaign, requirements, satisfied_ids=explicit, index=index, balances=balances)
     missing = list(stock.descriptions) if stock.state in ('shortage', 'missing_content') else []
     unknown = list(stock.descriptions) if stock.state == 'unknown' else []
     pending = [(winner, False)]
@@ -181,7 +184,7 @@ def _object_evaluation(index, object_id):
         nodes = [(root, optional) for root in index.roots_for(dependent)]
         while nodes:
             node, branch_optional = nodes.pop()
-            node_result = inventory.evaluate_requirements_for_inventory(index.campaign, [node], satisfied_ids=explicit)
+            node_result = inventory.evaluate_requirements_for_inventory(index.campaign, [node], satisfied_ids=explicit, index=index, balances=balances)
             if node_result.state == 'satisfied':
                 continue
             if isinstance(node, RequirementGroup):
@@ -205,7 +208,7 @@ def _object_evaluation(index, object_id):
             continue
         fact = facts[candidate]
         candidate_roots = index.roots_for(candidate)
-        candidate_stock = inventory.evaluate_requirements_for_inventory(index.campaign, candidate_roots, satisfied_ids=explicit)
+        candidate_stock = inventory.evaluate_requirements_for_inventory(index.campaign, candidate_roots, satisfied_ids=explicit, index=index, balances=balances)
         if (fact.type_slug in ("research_project", "autopsy_project", "technology", "facility")
                 and fact.recorded != "in_progress" and candidate_stock.state == 'satisfied'):
             actions.append(fact.name)
@@ -307,12 +310,15 @@ def suggest_order(campaign, plan):
             by_object.setdefault(winner, []).append(item.id)
     dependencies = {}
     alternatives = []
+    facts = {key: replace(fact, derived=False, gating=True) for key, fact in index.facts().items()}
+    graph_cache = {}
     for item in ordered:
         winner = index.winner_of(item.catalog_object_id) if item.catalog_object_id else None
         required = set()
         if winner is not None:
-            facts = {key: replace(fact, derived=False, gating=True) for key, fact in index.facts().items()}
-            graph = build_dependency_graph(winner, facts, index.requirement_map())
+            if winner not in graph_cache:
+                graph_cache[winner] = build_dependency_graph(winner, facts, index.requirement_map())
+            graph = graph_cache[winner]
             required = {item_id for object_id in graph.analysis.mandatory_steps if object_id != winner for item_id in by_object.get(object_id, ())}
             for group in graph.analysis.alternatives:
                 options = [index.facts()[object_id].name for object_id in group.member_ids if object_id in index.facts()]

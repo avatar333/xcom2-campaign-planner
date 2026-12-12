@@ -50,7 +50,7 @@ def index(campaign_id):
     campaign = _campaign(campaign_id)
     context = strategy.context(campaign)
     include = request.args.get('show') == 'all'
-    candidates = strategy.recommend(campaign, include_dismissed=include)
+    candidates = strategy.recommend(campaign, include_dismissed=include, snapshot=context)
     visible = [candidate for candidate in candidates if candidate.feedback not in ('dismissed', 'deferred')]
     ranked = visible
     ranks = {candidate.action_key: position for position, candidate in enumerate(ranked, 1)}

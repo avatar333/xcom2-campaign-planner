@@ -559,6 +559,18 @@ def test_outcome_request_retries_do_not_duplicate(real):
     assert inventory.balance(campaign, output.id).total == 1
 
 
+def test_inventory_rejects_cross_campaign_dependency_index(real):
+    from app.services.dependency_index import DependencyIndex
+
+    first = new_campaign('Index first', 'wotc-standard')
+    second = new_campaign('Index second', 'wotc-standard')
+    obj = CatalogObject.query.filter_by(template_key='Shotgun_CV').first()
+    with pytest.raises(inventory.InventoryError, match='different campaign'):
+        inventory.balance(first, obj.id, index=DependencyIndex(second))
+    with pytest.raises(inventory.InventoryError, match='different campaign'):
+        inventory.evaluate_requirements_for_inventory(first, [], index=DependencyIndex(second))
+
+
 def test_allocation_and_campaign_isolation(real):
     first = new_campaign('First', 'wotc-standard')
     second = new_campaign('Second', 'wotc-standard')
