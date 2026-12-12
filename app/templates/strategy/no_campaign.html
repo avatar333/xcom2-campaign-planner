@@ -1,0 +1,4 @@
+{% extends 'base.html' %}
+{% import '_components/ui.html' as ui %}
+{% block title %}Strategy & Campaign Advisor{% endblock %}
+{% block content %}<h1>Strategy & Campaign Advisor</h1>{{ ui.empty_state('No active campaign', 'Select a campaign to see its own recommendations.', action_label='Choose a campaign', action_url=url_for('campaigns.list_campaigns')) }}{% endblock %}

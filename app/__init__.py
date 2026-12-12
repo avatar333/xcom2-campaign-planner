@@ -60,6 +60,7 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     from app.routes.planning import planning_bp
     from app.routes.research import research_bp
     from app.routes.soldiers import builds_bp, soldiers_bp
+    from app.routes.strategy import strategy_bp
 
     app.register_blueprint(dashboard_bp)
     app.register_blueprint(campaigns_bp)
@@ -72,6 +73,7 @@ def create_app(config_name: str | None = None, instance_path: str | None = None)
     app.register_blueprint(research_bp)
     app.register_blueprint(soldiers_bp)
     app.register_blueprint(builds_bp)
+    app.register_blueprint(strategy_bp)
     app.register_blueprint(build_templates_bp)
 
     from app.models.catalog import content_source_kind_label

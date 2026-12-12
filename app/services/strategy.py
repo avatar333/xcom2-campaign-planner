@@ -605,6 +605,14 @@ def _recommend(campaign, *, include_dismissed=False):
     return tuple(sorted(result, key=lambda item: (-item.score, item.action_key)))
 
 
+def restore_feedback(campaign, action_key):
+    row = StrategyFeedback.query.filter_by(campaign_id=campaign.id, action_key=action_key).first()
+    if row is None:
+        raise StrategyError("Recommendation feedback not found for this campaign.")
+    db.session.delete(row)
+    db.session.commit()
+
+
 def set_feedback(campaign, candidate, disposition, reason=None):
     if disposition not in ("dismissed", "acknowledged", "deferred"):
         raise StrategyError("Invalid feedback disposition.")
