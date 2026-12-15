@@ -338,7 +338,7 @@ class DependencyIndex:
                   .order_by(CatalogPrerequisiteGroup.id).all())
         return self._roots_from(object_id, edges, groups, slug_by_type)
 
-    def _leaf(self, object_id: int, kind: str, amount, dependent: int) -> RequirementLeaf | None:
+    def _leaf(self, object_id: int, kind: str, amount, dependent: int, unit: str | None = None) -> RequirementLeaf | None:
         winner = self.winner_of(object_id)
         if winner is None and self.include_missing_requirements:
             obj = db.session.get(CatalogObject, object_id)
@@ -350,6 +350,7 @@ class DependencyIndex:
                     obj is None or self.type_by_id[obj.type_id].slug not in NON_GATING_TYPE_SLUGS
                 ),
                 amount=float(amount) if amount is not None else None,
+                unit=unit,
             )
         if winner is None or (winner == dependent and not self.include_missing_requirements):
             return None
@@ -363,6 +364,7 @@ class DependencyIndex:
             kind=kind,
             gating=gating,
             amount=float(amount) if amount is not None else None,
+            unit=unit,
         )
 
     def _roots_from(self, dependent, layer_edges, layer_groups, slug_by_type) -> list[RequirementNode]:
@@ -377,7 +379,7 @@ class DependencyIndex:
                     group_order.append(edge.group_key)
                 grouped.setdefault(edge.group_key, []).append(edge)
                 continue
-            leaf = self._leaf(edge.source_object_id, kind, edge.amount, dependent)
+            leaf = self._leaf(edge.source_object_id, kind, edge.amount, dependent, edge.unit)
             if leaf is None or leaf.object_id in seen:
                 continue
             seen.add(leaf.object_id)
@@ -387,7 +389,7 @@ class DependencyIndex:
             logic = next((e.group_logic for e in members_edges if e.group_logic), "AND")
             leaves: list[RequirementNode] = []
             for edge in members_edges:
-                leaf = self._leaf(edge.source_object_id, slug_by_type[edge.relationship_type_id], edge.amount, dependent)
+                leaf = self._leaf(edge.source_object_id, slug_by_type[edge.relationship_type_id], edge.amount, dependent, edge.unit)
                 if leaf is not None:
                     leaves.append(leaf)
             if leaves:
@@ -410,7 +412,7 @@ class DependencyIndex:
                 if node is not None:
                     members.append(node)
             elif member.catalog_object_id is not None:
-                leaf = self._leaf(member.catalog_object_id, kind, member.amount, dependent)
+                leaf = self._leaf(member.catalog_object_id, kind, member.amount, dependent, member.unit)
                 if leaf is not None:
                     members.append(leaf)
         if not members:

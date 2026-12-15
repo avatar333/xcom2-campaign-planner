@@ -20,6 +20,7 @@ class RequirementLeaf:
     # block anything: the app does not simulate stockpiles (ADR-0021).
     gating: bool = True
     amount: float | None = None
+    unit: str | None = None
 
 
 @dataclass(frozen=True)

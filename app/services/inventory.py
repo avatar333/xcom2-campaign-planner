@@ -136,8 +136,11 @@ def evaluate_requirements_for_inventory(campaign, roots, *, quantity=1, cost_bas
             current = balances[node.object_id]
         if not current.known:
             return RequirementResult('unknown', (f'{node.name}: inventory is not tracked',))
-        if current.unit != 'item':
+        if node.unit is None and current.unit != 'item':
             return RequirementResult('unknown', (f'{node.name}: requirement unit is not specified',))
+        requirement_unit = node.unit or 'item'
+        if current.unit != requirement_unit:
+            return RequirementResult('unknown', (f'{node.name}: requirement unit does not match tracked stock',))
         required = node.amount
         if required is None or (quantity != 1 and cost_basis != 'per_unit'):
             return RequirementResult('unknown', (f'{node.name}: required quantity is unknown',))

@@ -142,14 +142,17 @@ def _context(campaign):
     profile, weights = _preferences(campaign)
     plan_views = tuple((plan, tuple(items)) for plan, items in planning.plan_views(campaign) if plan.status == "active")
     inventory_ids = {row.catalog_object_id for row in inventory.transaction_history(campaign)}
-    inventory_index = DependencyIndex(campaign)
+    inventory_index = DependencyIndex(campaign, include_missing_requirements=True)
     inventory_balances = tuple((object_id, inventory.balance(campaign, object_id, index=inventory_index)) for object_id in sorted(inventory_ids))
+    balance_cache = dict(inventory_balances)
+    engineering_readiness_cache = {}
+    engineering_outputs_cache = {}
     enabled_sources = tuple(view for view in campaign_sources.list_campaign_sources(campaign.id) if view.enabled)
     return StrategyContext(
         campaign.id, campaign.name, campaign.game_profile_slug, campaign.difficulty,
         tuple(view.name for view in enabled_sources), tuple(view.slug for view in enabled_sources),
         profile, tuple(sorted(weights.items())), inventory_balances, plan_views, research.browse_research(campaign),
-        tuple((order, engineering.evaluate_order(campaign, order)) for order in engineering.list_orders(campaign)),
+        tuple((order, engineering.evaluate_order(campaign, order, index=inventory_index, balances=balance_cache, readiness_cache=engineering_readiness_cache, outputs_cache=engineering_outputs_cache)) for order in engineering.list_orders(campaign)),
         avenger.get_grid_view(campaign), tuple(soldiers.list_soldier_views(campaign)),
         tuple(builds.list_builds(campaign)), tuple(inventory.list_allocations(campaign)),
     )

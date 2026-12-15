@@ -414,6 +414,25 @@ def test_recorded_inventory_prerequisite_requires_owned_quantity(real):
     assert inventory.evaluate_requirements_for_inventory(campaign, [leaf], satisfied_ids=set()).state == 'satisfied'
 
 
+def test_requirement_without_unit_does_not_assume_item_unit(real):
+    import json
+
+    from app.domain.requirements import RequirementLeaf
+    from app.extensions import db
+
+    campaign = new_campaign('Unknown unit', 'wotc-standard')
+    resource = CatalogObject.query.filter_by(template_key='CorpseSectoid').first()
+    attrs = json.loads(resource.attributes)
+    attrs['inventory_unit'] = 'kg'
+    resource.attributes = json.dumps(attrs)
+    db.session.commit()
+    inventory.initialize(campaign, resource.id, '5', unit='kg')
+    unspecified = RequirementLeaf(resource.id, resource.name, 'requires_resource', gating=False, amount=2)
+    specified = RequirementLeaf(resource.id, resource.name, 'requires_resource', gating=False, amount=2, unit='kg')
+    assert inventory.evaluate_requirements_for_inventory(campaign, [unspecified], satisfied_ids=set()).state == 'unknown'
+    assert inventory.evaluate_requirements_for_inventory(campaign, [specified], satisfied_ids=set()).state == 'satisfied'
+
+
 def test_mixed_and_shortage_and_unknown_are_not_conflated(real):
     from app.domain.requirements import RequirementGroup, RequirementLeaf
 

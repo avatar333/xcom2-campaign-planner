@@ -261,7 +261,7 @@ def _resource_requirements(index, winner, quantity, attrs, *, roots=None):
         if node.kind != "requires_resource":
             continue
         total = node.amount if quantity == 1 else node.amount * quantity if node.amount is not None and attrs.get("cost_basis") == "per_unit" else None
-        result.append(MaterialRequirement(node.object_id, node.name, node.amount, None, total, alternative))
+        result.append(MaterialRequirement(node.object_id, node.name, node.amount, node.unit, total, alternative))
     return tuple(result)
 
 
@@ -273,15 +273,17 @@ def _outputs(index, winner):
     return tuple((edge.target_object_id, edge.amount) for edge in edges if index.winner_of(edge.target_object_id) is not None)
 
 
-def evaluate_catalog_readiness(index, object_id):
+def evaluate_catalog_readiness(index, object_id, *, balances=None):
     from app.services.planning import _object_evaluation
 
-    return _object_evaluation(index, object_id)
+    return _object_evaluation(index, object_id, balances=balances)
 
 
-def evaluate_order(campaign, order):
+def evaluate_order(campaign, order, *, index=None, balances=None, readiness_cache=None, outputs_cache=None):
     _own(campaign, order)
-    index = DependencyIndex(campaign, include_missing_requirements=True)
+    index = index or DependencyIndex(campaign, include_missing_requirements=True)
+    if index.campaign.id != campaign.id:
+        raise EngineeringError("Dependency index belongs to a different campaign.")
     winner = index.winner_of(order.target_object_id)
     if winner is None:
         obj = db.session.get(CatalogObject, order.target_object_id)
@@ -300,9 +302,12 @@ def evaluate_order(campaign, order):
     satisfied = {object_id for object_id, fact in facts.items() if fact.recorded == "completed" or fact.override_satisfied}
     from app.services import inventory
 
-    status, explained, _ = evaluate_catalog_readiness(index, winner)
+    readiness_cache = readiness_cache if readiness_cache is not None else {}
+    if winner not in readiness_cache:
+        readiness_cache[winner] = evaluate_catalog_readiness(index, winner, balances=balances)
+    status, explained, _ = readiness_cache[winner]
     materials = _resource_requirements(index, winner, order.quantity_requested, attrs)
-    affordability = inventory.evaluate_requirements_for_inventory(campaign, roots, quantity=order.quantity_requested, cost_basis=attrs.get('cost_basis'), satisfied_ids=satisfied)
+    affordability = inventory.evaluate_requirements_for_inventory(campaign, roots, quantity=order.quantity_requested, cost_basis=attrs.get('cost_basis'), satisfied_ids=satisfied, index=index, balances=balances)
     blockers = tuple(affordability.descriptions) if affordability.state in ('shortage', 'missing_content') else ()
     unknown = list(affordability.descriptions) if affordability.state == 'unknown' else []
     if status == 'blocked' and affordability.state == 'satisfied':
@@ -343,7 +348,10 @@ def evaluate_order(campaign, order):
     readiness = ("blocked" if progress == "completed" and invalid_upgrade else "satisfied" if progress == "completed" else
                  "unknown" if progress in ("cancelled", "in_progress") else "missing_content" if status == "missing_content" else
                  "blocked" if blockers else "unknown" if unknown else "ready")
-    return EngineeringEvaluation(readiness, tuple(roots), blockers, tuple(unknown), materials, _semantics(attrs), _outputs(index, winner), progress)
+    outputs_cache = outputs_cache if outputs_cache is not None else {}
+    if winner not in outputs_cache:
+        outputs_cache[winner] = _outputs(index, winner)
+    return EngineeringEvaluation(readiness, tuple(roots), blockers, tuple(unknown), materials, _semantics(attrs), outputs_cache[winner], progress)
 
 
 def set_progress(campaign, order, progress, *, quantity_completed=None):
