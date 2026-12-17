@@ -4,13 +4,13 @@
 
 | Check | Result | Evidence |
 |---|---|---|
-| Python tests | Pass — 757 tests | Phase 12A baseline run, 2026-12-16 |
+| Python tests | Pass — 757 tests | Phase 12A automated baseline run, 2026-12-16 |
 | JavaScript tests | Pass — 3 tests | `node --test tests/js/*.test.js` |
 | Ruff | 2 pre-existing findings | `F811` in `app/routes/soldiers.py`; `C408` in `app/services/content_import.py`; no newly introduced finding |
 | Database revision | `f11a582ca001` | `flask db current` |
 | SQLite integrity | Pass | `PRAGMA integrity_check` → `ok` |
 | SQLite foreign keys | Pass | `PRAGMA foreign_key_check` → no rows |
-| Browser automation | Pass for prior feature verification | Headless Chrome verified Strategy dashboard/details/settings/what-if/Add to Plan and Inventory workflows in earlier phase checks |
+| Browser automation | Pass for Phase 12B automated smoke/UAT coverage | Headless Chrome checked all campaign modules, WOTC/LWOTC switching and Strategy details/settings/what-if/Add to Plan; no console exceptions |
 
 ## Database and recovery readiness
 
@@ -28,8 +28,9 @@
 
 | Status | Blocker | Owner / next action |
 |---|---|---|
-| Open | Comprehensive human UAT has not yet been executed | Execute `docs/UAT_TEST_PLAN.md`; record actual outcomes and file defects |
-| Open | P0/P1 release decision awaits UAT | Triage results using `docs/DEFECT_LOG.md` |
+| Open | Human real-playthrough UAT has not yet been executed | Automated UAT rows pass; perform user-led WOTC/LWOTC/modded playthrough walkthrough and record observations |
+| Open | P0/P1 release decision awaits human UAT sign-off | Triage results using `docs/DEFECT_LOG.md` |
+| Cleared for Phase 12B automated scope | No P0/P1 defect found | Automated UAT matrix, browser workflow, migrations and integrity checks passed |
 
 ## Audit scope
 
@@ -51,7 +52,7 @@ The application is locally tested in headless Chrome. UAT should additionally ve
 
 ## Phase 12B priorities
 
-1. Execute the high-risk UAT rows: campaign isolation, CSRF, migration/recovery and source-disable workflows.
-2. Execute the full UAT matrix across WOTC, LWOTC and modded campaigns.
+1. Execute the remaining human UAT rows first: campaign edit/archive/delete, custom catalog authoring, detailed source reorder/disable/re-enable and representative real-playthrough workflows.
+2. Re-run UAT with verified mod content and full WOTC/LWOTC campaigns; automate browser evidence only where stable deterministic fixtures are practical.
 3. Triage any P0/P1 blocker before v1.0 approval; assign P2/P3 items or document their deferral.
 4. Re-run the full automated baseline after every stabilization fix.

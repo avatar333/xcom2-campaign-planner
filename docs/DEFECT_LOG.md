@@ -13,7 +13,7 @@
 
 | ID | Severity | Area | Summary | Evidence / workaround | Phase 12B priority |
 |---|---|---|---|---|---|
-| None confirmed by automated baseline | — | — | No P0/P1 defect discovered during Phase 12A audit | Execute `docs/UAT_TEST_PLAN.md` to populate UAT results | — |
+| None confirmed by Phase 12B automated UAT | — | — | No P0/P1 defect discovered by automated module, integration, migration or browser UAT checks | Complete human UAT before release approval | — |
 
 ## Deferred limitations (not defects)
 
